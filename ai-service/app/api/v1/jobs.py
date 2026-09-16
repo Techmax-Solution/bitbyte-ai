@@ -12,12 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.api.deps import require_internal_auth
 from app.core.enums import JobState
 from app.core.schemas import JobRequest, JobStatus
+from app.jobs.dependencies import get_job_store
+from app.jobs.store import JobStore
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
-
-# In-memory store for the walking skeleton. Replaced by Redis/Postgres-backed
-# persistence in app/jobs once the queue lands.
-_JOBS: dict[UUID, JobStatus] = {}
 
 
 @router.post(
@@ -26,7 +24,9 @@ _JOBS: dict[UUID, JobStatus] = {}
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_internal_auth)],
 )
-async def submit_job(request: JobRequest) -> JobStatus:
+async def submit_job(
+    request: JobRequest, store: JobStore = Depends(get_job_store)
+) -> JobStatus:
     """Accept work and return a job_uuid immediately.
 
     202 rather than 201: the job is accepted, not complete. Laravel polls the
@@ -41,7 +41,7 @@ async def submit_job(request: JobRequest) -> JobStatus:
         created_at=now,
         updated_at=now,
     )
-    _JOBS[job.job_uuid] = job
+    store.enqueue(job)
     return job
 
 
@@ -50,8 +50,10 @@ async def submit_job(request: JobRequest) -> JobStatus:
     response_model=JobStatus,
     dependencies=[Depends(require_internal_auth)],
 )
-async def get_job(job_uuid: UUID) -> JobStatus:
-    job = _JOBS.get(job_uuid)
+async def get_job(
+    job_uuid: UUID, store: JobStore = Depends(get_job_store)
+) -> JobStatus:
+    job = store.get(job_uuid)
     if job is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="job_not_found"
@@ -64,19 +66,26 @@ async def get_job(job_uuid: UUID) -> JobStatus:
     response_model=JobStatus,
     dependencies=[Depends(require_internal_auth)],
 )
-async def cancel_job(job_uuid: UUID) -> JobStatus:
-    job = _JOBS.get(job_uuid)
+async def cancel_job(
+    job_uuid: UUID, store: JobStore = Depends(get_job_store)
+) -> JobStatus:
+    """Cancel a job. Idempotent: cancelling a terminal job returns it unchanged.
+
+    A cancelled job may still be sitting in the pending queue; the worker skips
+    any claimed job that is no longer QUEUED rather than running it.
+    """
+    job = store.get(job_uuid)
     if job is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="job_not_found"
         )
     if job.is_terminal:
         return job
-    updated = job.model_copy(
+    cancelled = job.model_copy(
         update={
             "state": JobState.CANCELLED,
             "updated_at": datetime.now(timezone.utc),
         }
     )
-    _JOBS[job_uuid] = updated
-    return updated
+    store.save(cancelled)
+    return cancelled

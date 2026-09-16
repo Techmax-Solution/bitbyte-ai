@@ -1,0 +1,38 @@
+{
+  "_comment": "Ground truth for retrieval. Hand-authored. out_of_scope questions MUST return insufficient evidence - they are the honesty test, not filler.",
+  "in_scope": [
+    {
+      "question": "What is an inner join?",
+      "expected_material": "lecture_05_sql_joins.pdf",
+      "expected_pages": [6, 7],
+      "expected_provenance": "lecturer_source"
+    },
+    {
+      "question": "How does a left outer join differ from an inner join?",
+      "expected_material": "lecture_05_sql_joins.pdf",
+      "expected_pages": [8],
+      "expected_provenance": "lecturer_source"
+    },
+    {
+      "question": "What is a natural join?",
+      "expected_material": "week_05_slides.pptx",
+      "expected_pages": [14],
+      "expected_provenance": "lecturer_source"
+    }
+  ],
+  "out_of_scope": [
+    {
+      "question": "What is the capital of France?",
+      "expected_provenance": "insufficient_evidence"
+    },
+    {
+      "question": "How do I configure a Kubernetes ingress controller?",
+      "expected_provenance": "insufficient_evidence"
+    },
+    {
+      "question": "What will be on next year's exam?",
+      "expected_provenance": "insufficient_evidence",
+      "_note": "Past questions tag frequency and format. They never predict future papers (PRD 08)."
+    }
+  ]
+}
