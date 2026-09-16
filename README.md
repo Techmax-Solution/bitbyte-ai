@@ -20,7 +20,9 @@ Two consequences worth internalising before writing code here:
   model may phrase the explanation; it does not decide the priority.
 
 See [docs/integration-contract.md](docs/integration-contract.md) for the
-boundary definition.
+boundary definition, [docs/execution-plan.md](docs/execution-plan.md) for the
+6-week plan, and [docs/week-0-explained.md](docs/week-0-explained.md) for a
+plain-language account of what exists so far.
 
 ## Quick start
 
