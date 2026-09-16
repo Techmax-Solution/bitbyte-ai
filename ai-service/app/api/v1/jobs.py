@@ -37,7 +37,9 @@ async def submit_job(
         job_uuid=uuid4(),
         job_type=request.job_type,
         state=JobState.QUEUED,
+        course_uuid=request.course_uuid,
         correlation_id=request.correlation_id,
+        payload=request.payload,
         created_at=now,
         updated_at=now,
     )

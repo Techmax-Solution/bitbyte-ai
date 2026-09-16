@@ -51,6 +51,7 @@ def make_job() -> JobStatus:
         job_uuid=uuid4(),
         job_type=JobType.DOCUMENT_PROCESSING,
         state=JobState.QUEUED,
+        course_uuid=uuid4(),
         correlation_id="corr-redis-1",
         created_at=now,
         updated_at=now,
@@ -106,3 +107,17 @@ def test_queue_is_fifo(store: RedisJobStore) -> None:
 
     assert store.claim(timeout_seconds=1).job_uuid == first.job_uuid
     assert store.claim(timeout_seconds=1).job_uuid == second.job_uuid
+
+
+def test_unreadable_record_is_dropped_not_crashed(store: RedisJobStore) -> None:
+    """A record from an older schema must not crash the worker.
+
+    Regression test: adding a required field made every queued job unreadable,
+    and the worker died on claim instead of skipping the record.
+    """
+    job_uuid = uuid4()
+    store._redis.set(store._key(job_uuid), '{"job_uuid": "not-a-valid-job"}')
+
+    assert store.get(job_uuid) is None
+    # The poisoned record is removed so it cannot fail repeatedly.
+    assert store._redis.get(store._key(job_uuid)) is None

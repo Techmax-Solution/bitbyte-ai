@@ -32,13 +32,17 @@ def restore_handlers():
     _HANDLERS.update(original)
 
 
-def make_job(job_type: JobType = JobType.DOCUMENT_PROCESSING, **payload) -> JobStatus:
+def make_job(
+    job_type: JobType = JobType.DOCUMENT_PROCESSING, **payload
+) -> JobStatus:
     now = datetime.now(timezone.utc)
     return JobStatus(
         job_uuid=uuid4(),
         job_type=job_type,
         state=JobState.QUEUED,
+        course_uuid=uuid4(),
         correlation_id="corr-test-1",
+        payload=payload,
         created_at=now,
         updated_at=now,
         result=None,
@@ -203,3 +207,22 @@ def test_worker_processes_multiple_jobs(store: InMemoryJobStore) -> None:
         store.enqueue(make_job(JobType.FLASHCARD_GENERATION))
 
     assert run_worker(store, max_jobs=10) == 3
+
+
+def test_handler_receives_its_payload(store: InMemoryJobStore) -> None:
+    """The payload Laravel submits must reach the handler.
+
+    Regression test: JobStatus originally dropped `payload`, so every handler
+    saw an empty input and failed at runtime while the suite stayed green.
+    """
+    seen = {}
+
+    @register_handler(JobType.DOCUMENT_PROCESSING)
+    def _capture(job: JobStatus) -> HandlerResult:
+        seen.update(job.payload)
+        return HandlerResult(data={})
+
+    store.enqueue(make_job(material_uuid="mat-42"))
+    run_worker(store, max_jobs=1)
+
+    assert seen == {"material_uuid": "mat-42"}

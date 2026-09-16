@@ -13,9 +13,13 @@ from typing import Protocol
 from uuid import UUID
 
 import redis
+import structlog
+from pydantic import ValidationError
 
 from app.core.enums import JobState
 from app.core.schemas import JobStatus
+
+logger = structlog.get_logger(__name__)
 
 
 class JobStore(Protocol):
@@ -113,7 +117,15 @@ class RedisJobStore:
         raw = self._redis.get(self._key(job_uuid))
         if raw is None:
             return None
-        return JobStatus.model_validate(json.loads(raw))
+        try:
+            return JobStatus.model_validate(json.loads(raw))
+        except (ValidationError, ValueError):
+            # A record written before a schema change cannot be revived. Drop it
+            # rather than crashing the worker on every claim; Laravel will
+            # resubmit if the work still matters.
+            logger.warning("job.unreadable_record", job_uuid=str(job_uuid))
+            self._redis.delete(self._key(job_uuid))
+            return None
 
     def enqueue(self, job: JobStatus) -> None:
         self.save(job)

@@ -119,12 +119,18 @@ class JobError(BaseModel):
 
 
 class JobStatus(BaseModel):
-    """Current state of a submitted job."""
+    """Current state of a submitted job.
+
+    Carries `payload` and `course_uuid` from the originating JobRequest, because
+    a worker claims a job record and needs its input without a second lookup.
+    """
 
     job_uuid: UUID
     job_type: JobType
     state: JobState
+    course_uuid: UUID
     correlation_id: str
+    payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
     attempts: int = 0
