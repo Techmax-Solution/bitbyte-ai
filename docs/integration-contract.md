@@ -1,0 +1,163 @@
+# Laravel <-> AI Service Integration Contract
+
+**Version:** 0.1 (draft - not yet agreed with backend team)
+**Owner:** AI engineer
+**Status:** Awaiting review by backend engineer
+
+This document defines the boundary between the Laravel application and the
+Python AI service. It is the only thing both teams must agree on; everything
+either side of it is free to change.
+
+## Division of responsibility
+
+**Laravel owns truth. The AI service owns inference.**
+
+| Laravel owns | AI service owns |
+| --- | --- |
+| Users, auth, permissions | Document extraction and OCR |
+| Courses, materials, file storage | Chunking, embeddings, retrieval |
+| The **confirmed** course map | Course map **proposals** |
+| Student edits and corrections | Lesson, flashcard and question generation |
+| Quiz attempts, canonical evidence records | Answer evaluation and scoring rubrics |
+| Mission persistence, notifications | Mastery computation, priority scoring |
+| All APIs the frontend calls | AI quality evaluation |
+
+Two rules follow from this and are not negotiable:
+
+1. **The frontend never calls the AI service.** All traffic is Laravel -> AI.
+2. **The AI service never makes anything canonical.** It returns proposals and
+   computed values; Laravel decides what is stored as truth. This is what keeps
+   an unreviewed AI interpretation from being presented as lecturer-approved
+   structure (PRD 08, READY RULE).
+
+## Transport
+
+- Base URL: `http://ai-service:8000` (internal network only, not internet-facing)
+- Versioned prefix: `/api/v1`
+- Auth: `X-Internal-Key` header, shared service token
+- Content type: `application/json`
+
+## Asynchronous job model
+
+No AI work happens inside a synchronous HTTP request. The PRD requires long
+operations to be asynchronous with honest progress states (PRD 24).
+
+```
+Laravel                        AI Service
+   |                                |
+   |-- POST /api/v1/jobs ---------->|  validate, enqueue
+   |<------- 202 { job_uuid } ------|
+   |                                |  worker picks up
+   |                                |  ... processing ...
+   |<-- POST callback_url ----------|  (or Laravel polls)
+   |                                |
+   |  Laravel decides what becomes canonical
+```
+
+### Submit a job
+
+`POST /api/v1/jobs` -> `202 Accepted`
+
+```json
+{
+  "job_type": "document_processing",
+  "course_uuid": "uuid",
+  "correlation_id": "laravel-generated-trace-id",
+  "payload": { "material_uuid": "uuid" },
+  "callback_url": "https://laravel.internal/ai/callbacks/jobs"
+}
+```
+
+Response is a `JobStatus` with `state: "queued"` and a `job_uuid`.
+
+### Poll a job
+
+`GET /api/v1/jobs/{job_uuid}` -> `200 OK` with `JobStatus`, or `404` with
+`{"detail": "job_not_found"}`.
+
+### Cancel a job
+
+`POST /api/v1/jobs/{job_uuid}/cancel` -> `200 OK`. Idempotent: cancelling an
+already-terminal job returns it unchanged.
+
+### Job types
+
+`document_processing`, `course_map_generation`, `lesson_generation`,
+`flashcard_generation`, `quiz_generation`, `mock_generation`.
+
+## State models
+
+Two distinct state machines. Do not conflate them.
+
+**`JobState`** - lifecycle of a unit of work, internal to the integration:
+`queued -> running -> succeeded | partial | failed | cancelled`
+
+**`ProcessingState`** - status of a *material*, shown to the student (PRD 07):
+`queued | processing | ready | partial | failed | unsupported`
+
+A material may be touched by several jobs over its life. `partial` is a real
+success state meaning some pages or slides were unreadable - the student
+continues with reduced coverage and sees which parts are affected.
+
+## Provenance (the part that matters most)
+
+Every extracted unit carries a resolvable citation. This is the foundation of
+every trust state in the product, and it cannot be retrofitted.
+
+```json
+{
+  "chunk_uuid": "uuid",
+  "course_uuid": "uuid",
+  "source": {
+    "material_uuid": "uuid",
+    "material_type": "pdf",
+    "page_or_slide": 6,
+    "section": "3.2 Join Types",
+    "provenance_type": "lecturer_source"
+  },
+  "text": "...",
+  "content_hash": "sha256",
+  "extraction_confidence": 0.94
+}
+```
+
+`page_or_slide` is **1-indexed**, matching what the student sees.
+
+`provenance_type` is one of `lecturer_source`, `student_source`,
+`supplementary`, `ai_inference`, `insufficient_evidence` (PRD 18).
+
+`insufficient_evidence` is a **successful** response. "There isn't enough
+reliable evidence in your course materials" is correct behavior, not a failure.
+
+`extraction_confidence` below the configured threshold (default 0.75) means the
+chunk must not back scored assessment until confirmed (PRD 18).
+
+## Error handling
+
+Errors are user-safe by construction. `code` is stable and displayable; `detail`
+is for operators. **Neither ever contains student material** (PRD 24).
+
+```json
+{ "code": "extraction_failed_no_readable_text", "detail": "...", "retryable": false }
+```
+
+Retries: up to `job_max_attempts` (default 3) with backoff, only when
+`retryable` is true. Laravel must treat job submission as **idempotent per
+material version** to avoid duplicate work on retry.
+
+## Observability
+
+`correlation_id` is generated by Laravel and echoed in every AI log line for
+that job, so support can trace an issue across both services without asking the
+student to repeat sensitive content.
+
+## Open questions for the backend team
+
+1. **Callback or polling for MVP?** Callback is fewer round trips; polling is
+   simpler to make reliable. Recommend polling first, add callbacks later.
+2. **Who owns the chunks/embeddings tables?** Recommend the AI service owns its
+   own Postgres schema with pgvector, since vector search wants to live next to
+   the vectors. This means the AI service runs its own migrations.
+3. **How does the AI service read uploaded files?** Presigned URL from object
+   storage, or a bytes endpoint on Laravel? Recommend presigned URLs.
+4. **Retry idempotency key** - is `material_uuid + content_hash` sufficient?

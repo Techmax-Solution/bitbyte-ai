@@ -1,0 +1,94 @@
+# Lumina AI Service
+
+The AI intelligence layer for the Lumina university learning platform. The
+Laravel backend and the frontend live in separate repositories owned by other
+engineers; this repo is the Python AI service only.
+
+## Architectural rule
+
+**Laravel owns truth. This service owns inference.**
+
+This service produces proposals, retrieved evidence, generated content and
+computed signals. Laravel decides what becomes canonical. The frontend never
+calls this service directly.
+
+Two consequences worth internalising before writing code here:
+
+- An AI-proposed course map is never authoritative. The student confirms it, and
+  a confirmed map is never silently overwritten by new material.
+- Mastery and study priority are **deterministic code**, not model calls. The
+  model may phrase the explanation; it does not decide the priority.
+
+See [docs/integration-contract.md](docs/integration-contract.md) for the
+boundary definition.
+
+## Quick start
+
+```bash
+cd ai-service
+python -m venv .venv
+./.venv/Scripts/python.exe -m pip install -e ".[dev]"   # Windows
+cp .env.example .env
+docker compose up -d                                    # postgres + redis
+./.venv/Scripts/python.exe -m uvicorn app.main:app --reload
+./.venv/Scripts/python.exe -m pytest
+```
+
+Health check: <http://127.0.0.1:8000/health>
+API docs: <http://127.0.0.1:8000/docs>
+
+## Layout
+
+```
+ai-service/app/
+  core/                 config, enums, provenance schemas   <- contract
+  api/v1/               endpoints Laravel calls
+  jobs/                 queue, worker, job lifecycle
+  documents/            intake and processing orchestration  (Phase 1)
+  extraction/           PDF / PPTX / DOCX / OCR              (Phase 1)
+  retrieval/            chunking, embeddings, hybrid search  (Phase 2)
+  course_intelligence/  course map proposals                 (Phase 3)
+  recommendations/      priority scoring, mission composer   (Phase 4)
+  tutor/                guided lessons, scaffolded help      (Phase 5)
+  flashcards/           card generation and scheduling       (Phase 6)
+  assessments/          question generation and quality gates(Phase 7)
+  mastery/              evidence events, mastery estimation  (Phase 8)
+  revision/             mock exams, readiness                (Phase 9)
+  providers/            model/embedding abstraction
+  evaluation/           offline quality harness
+```
+
+## Phase roadmap
+
+| Phase | Area | Outcome |
+| --- | --- | --- |
+| 0 | Foundation & contracts | Service, job lifecycle, integration contract |
+| 1 | Document processing | Materials become structured, cited text |
+| 2 | Indexing & RAG | Reliable source-grounded retrieval |
+| 3 | Course intelligence | AI proposes the course map |
+| 4 | Planning | System decides what to study next |
+| 5 | Tutor | Guided, source-grounded lessons |
+| 6 | Flashcards | Scheduled retrieval practice |
+| 7 | Assessment | Quality-gated quizzes |
+| 8 | Mastery | Evidence changes mastery and next action |
+| 9 | Revision & mocks | Exam-preparation loop |
+| — | Evaluation | Continuous, starting in Phase 1 |
+
+## The vertical slice to prove first
+
+Per PRD 26, prove this end to end before broadening any single phase:
+
+upload one PDF -> extract with page provenance -> embed -> propose 3-5 topics
+with sources -> student confirms -> one guided lesson -> one 5-question quiz ->
+mastery evidence updates -> next activity changes.
+
+## Non-negotiables from the PRD
+
+- Every material claim exposes provenance: lecturer / student / supplementary /
+  AI inference / insufficient evidence.
+- "Not enough reliable evidence" is a success state, not a failure.
+- Low-confidence extraction never backs scored assessment.
+- New topics show "Not enough evidence", never 0%.
+- One good quiz is not mastery. Uploads, clicks and time are not evidence.
+- Readiness is an estimate with confidence, never a predicted grade.
+- No unrestricted web research; supplementary sources are opt-in and labelled.
