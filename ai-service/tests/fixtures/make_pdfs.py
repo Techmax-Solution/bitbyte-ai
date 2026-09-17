@@ -149,6 +149,33 @@ def make_hyphenated() -> None:
     (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
 
 
+def make_arithmetic() -> None:
+    """The source-fidelity fixtures.
+
+    One slide teaching addition with a single example, and one bare heading.
+    Extraction must return exactly these and must not acquire subtraction,
+    multiplication or division from a model that happens to know arithmetic.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+    pdf.setFont("Helvetica-Bold", 16)
+    pdf.drawString(72, height - 96, "Addition")
+    pdf.setFont("Helvetica", 12)
+    pdf.drawString(72, height - 130, "1 + 1 = 2")
+    pdf.showPage()
+    pdf.save()
+    (FIXTURES / "arithmetic_minimal.pdf").write_bytes(buffer.getvalue())
+
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    pdf.setFont("Helvetica-Bold", 16)
+    pdf.drawString(72, height - 96, "Arithmetic Operations")
+    pdf.showPage()
+    pdf.save()
+    (FIXTURES / "arithmetic_heading.pdf").write_bytes(buffer.getvalue())
+
+
 def make_blank_pages() -> None:
     """Pages with nothing on them at all: no text, no images, no drawing ops.
 
@@ -246,6 +273,7 @@ def main() -> None:
     make_encrypted()
     make_corrupt()
     make_hyphenated()
+    make_arithmetic()
     make_blank_pages()
     make_running_header()
     make_unicode()

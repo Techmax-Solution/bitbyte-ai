@@ -74,15 +74,15 @@ def test_gap_descriptions_reach_the_job_result() -> None:
     from uuid import uuid4
 
     from app.core.enums import MaterialType
-    from app.documents.pipeline import process_material, summarise
+    from app.documents.pipeline import process_and_describe, summarise
 
-    chunks, result = process_material(
+    _, document, result = process_and_describe(
         data=(PDFS / "partial_scan.pdf").read_bytes(),
         material_type=MaterialType.PDF,
         course_uuid=uuid4(),
         material_uuid=uuid4(),
     )
-    summary = summarise(result, chunks)
+    summary = summarise(document, result)
 
     assert len(summary["gap_descriptions"]) == 2
     assert "page 2" in summary["gap_descriptions"][0]

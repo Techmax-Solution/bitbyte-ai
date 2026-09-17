@@ -22,7 +22,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from uuid import uuid4
 
+from app.core.enums import ProvenanceType
+from app.core.schemas import Chunk, SourceRef
+from app.documents.source_units import LocatorType, SourceUnit, content_hash
 from app.extraction.base import ExtractedUnit
 
 # Target size in characters. Chosen against real material: the median extracted
@@ -212,3 +216,69 @@ def chunk_unit(unit: ExtractedUnit) -> list[TextChunk]:
 def chunk_units(units: list[ExtractedUnit]) -> list[TextChunk]:
     """Chunk every extracted unit, preserving document order."""
     return [chunk for unit in units for chunk in chunk_unit(unit)]
+
+
+def chunk_source_unit(unit: SourceUnit) -> list[TextChunk]:
+    """Split one source unit into retrievable chunks.
+
+    Reads from the persisted source unit rather than from extraction output, so
+    re-chunking never requires re-reading the original file.
+    """
+    pieces = _with_overlap(_split_text(unit.normalized_text))
+
+    return [
+        TextChunk(
+            text=piece,
+            page_or_slide=unit.locator_value or unit.sequence + 1,
+            section=unit.heading_path,
+            confidence=unit.extraction_confidence,
+            ordinal=ordinal,
+            metadata={
+                **unit.metadata,
+                "source_unit_uuid": str(unit.uuid),
+                "chunk_ordinal": ordinal,
+                "chunks_in_unit": len(pieces),
+                "extraction_method": unit.extraction_method.value,
+                "extractor_version": unit.extractor_version,
+            },
+        )
+        for ordinal, piece in enumerate(pieces)
+    ]
+
+
+def chunk_source_units(
+    units: list[SourceUnit],
+    provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
+) -> list[Chunk]:
+    """Turn source units into citable retrieval chunks.
+
+    Provenance comes from the caller: the file cannot say whether it is the
+    lecturer material or the student own notes, and the service must not guess.
+    """
+    chunks: list[Chunk] = []
+    for unit in units:
+        for piece in chunk_source_unit(unit):
+            chunks.append(
+                Chunk(
+                    chunk_uuid=uuid4(),
+                    course_uuid=unit.course_uuid,
+                    source=SourceRef(
+                        material_uuid=unit.material_uuid,
+                        material_type=unit.material_type,
+                        # A DOCX has no page a reader can turn to, so its
+                        # citation resolves by heading path instead.
+                        page_or_slide=(
+                            None
+                            if unit.locator_type is LocatorType.SECTION
+                            else piece.page_or_slide
+                        ),
+                        section=unit.heading_path,
+                        provenance_type=provenance_type,
+                    ),
+                    text=piece.text,
+                    content_hash=content_hash(piece.text),
+                    extraction_confidence=piece.confidence,
+                    metadata=dict(piece.metadata),
+                )
+            )
+    return chunks

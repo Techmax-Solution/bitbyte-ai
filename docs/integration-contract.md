@@ -165,6 +165,27 @@ course actually covers, rather than simply rejecting the file.
 `is_large_document` is a warning, not an error: the file is processed normally
 and Laravel may surface a prompt.
 
+## Source units
+
+Processing returns **source units**, not retrieval chunks. A source unit is a
+traceable portion of the original document: a PDF page, a slide, a DOCX section,
+an image. Retrieval chunks are derived from them in Phase 2.
+
+Keeping the layers apart means a change of chunking strategy is a re-chunk, not
+a re-extraction, and the original document structure stays recoverable.
+
+Each unit carries `locator_type` and `locator_value`. A DOCX locates by
+`heading_path` with no locator value, because Word computes page numbers at
+render time and claiming one would fabricate a citation.
+
+Units also carry `raw_text` alongside `normalized_text`, an `extraction_method`
+of `native` or `ocr`, an `extractor_version`, and objective `statistics`.
+
+Extraction quality and content amount are reported separately: a slide reading
+only "Multiplication" can extract at full confidence while holding almost no
+instructional content. Whether a topic is adequately covered is a Course
+Intelligence decision, not an extraction one.
+
 ## OCR fallback
 
 PDF pages that yield no text locally are sent to Azure Document Intelligence.

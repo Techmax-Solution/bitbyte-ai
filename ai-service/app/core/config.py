@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     # OCR fallback. Only used on PDF pages that yield no text at all; a PDF
     # with a text layer is always read locally, which testing showed is both
     # free and higher-confidence than OCR.
+    # Embeddings, via Azure OpenAI. Kept on Azure because the subscription and
+    # credit already exist there; the provider interface means swapping to
+    # Voyage or OpenAI direct is a config change rather than a rewrite.
+    azure_openai_endpoint: str = ""
+    azure_openai_key: str = ""
+    azure_openai_embedding_deployment: str = "text-embedding-3-small"
+    azure_openai_api_version: str = "2024-10-21"
+
     azure_docint_endpoint: str = ""
     azure_docint_key: str = ""
     ocr_enabled: bool = True

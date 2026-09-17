@@ -141,13 +141,14 @@ def test_low_confidence_ocr_is_barred_from_assessment() -> None:
     """Badly read text must not back a graded question."""
     from uuid import uuid4
 
-    from app.core.enums import MaterialType, ProvenanceType
-    from app.documents.pipeline import to_chunks
+    from app.core.enums import MaterialType
+    from app.documents.pipeline import to_chunks, to_source_units
 
     ocr = FakeOcr({2: ("Poorly recovered text from a bad scan.", 0.42)})
     result = PdfExtractor(ocr=ocr).extract(load("partial_scan.pdf"))
 
-    chunks = to_chunks(result, uuid4(), uuid4(), ProvenanceType.LECTURER_SOURCE)
+    units = to_source_units(result, uuid4(), uuid4())
+    chunks = to_chunks(units)
     recovered = next(c for c in chunks if c.source.page_or_slide == 2)
 
     assert not recovered.is_assessment_safe()

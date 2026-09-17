@@ -194,6 +194,7 @@ class DocxExtractor:
                     ExtractedUnit(
                         page_or_slide=index,
                         text=part,
+                        raw_text=part,
                         confidence=score_confidence(part),
                         section=section.label,
                         metadata={

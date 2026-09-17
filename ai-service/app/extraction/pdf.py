@@ -31,9 +31,11 @@ from app.providers.ocr import OcrProvider, OcrUnavailable, get_ocr_provider
 logger = structlog.get_logger(__name__)
 
 # A page with fewer than this many characters is treated as having no usable
-# text. Slide-style PDFs can legitimately be terse, so this is deliberately low:
-# the cost of wrongly discarding a real page is higher than carrying a thin one.
-MIN_USABLE_CHARS = 20
+# text. Deliberately low: a slide-style PDF page reading only "Addition / 1 + 1
+# = 2" is a legitimate teaching page at 19 characters, and discarding it would
+# lose real course content. The cost of carrying a thin page is far lower than
+# the cost of dropping one.
+MIN_USABLE_CHARS = 12
 
 # Below this ratio of alphabetic characters, the "text" is more likely to be
 # extraction noise from a scan than real prose.
@@ -343,7 +345,7 @@ class PdfExtractor:
                     reasons[index] = "too little text to be usable"
                 continue
 
-            pages.append((index, text, _count_images(page)))
+            pages.append((index, text, _count_images(page), raw))
 
         # Recover unreadable pages with OCR before deciding anything. Only
         # pages that failed locally are sent, so a clean document costs nothing
@@ -351,19 +353,20 @@ class PdfExtractor:
         if unreadable and get_settings().ocr_enabled:
             recovered = self._recover_with_ocr(data, unreadable, render_kinds)
             for index, (text, confidence) in sorted(recovered.items()):
-                pages.append((index, text, 0))
+                pages.append((index, text, 0, text))
                 unreadable.remove(index)
                 reasons.pop(index, None)
                 ocr_confidences[index] = confidence
             pages.sort(key=lambda item: item[0])
 
-        boilerplate = find_boilerplate([text for _, text, _ in pages])
+        boilerplate = find_boilerplate([text for _, text, _, _ in pages])
 
-        for index, text, image_count in pages:
+        for index, text, image_count, raw in pages:
             units.append(
                 ExtractedUnit(
                     page_or_slide=index,
                     text=text,
+                    raw_text=raw,
                     # OCR reports its own calibrated confidence; the local
                     # heuristic cannot judge text it did not read.
                     confidence=ocr_confidences.get(index, score_confidence(text)),

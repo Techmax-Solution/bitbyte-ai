@@ -44,7 +44,11 @@ class ExtractedUnit:
 
     page_or_slide: int
     text: str
-    confidence: float
+    # What the parser returned, before normalisation. Kept so a normalisation
+    # bug can be diagnosed without re-reading the file, and so the original is
+    # still available if normalisation ever needs revisiting.
+    raw_text: str = ""
+    confidence: float = 0.0
     section: str | None = None
     metadata: dict[str, object] = field(default_factory=dict)
 

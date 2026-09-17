@@ -300,6 +300,7 @@ class PptxExtractor:
         return ExtractedUnit(
             page_or_slide=index,
             text=text,
+            raw_text=text,
             # Scored on slide text only: notes are commentary, and letting them
             # prop up a sparse slide would overstate how well it was read.
             confidence=score_confidence("\n".join(filter(None, [title, *body_parts]))),

@@ -1,39 +1,74 @@
 """Material processing pipeline.
 
-Turns an uploaded file into chunks that each carry a resolvable citation, and
-reports honestly on what could not be read.
+Turns an uploaded file into source units: traceable portions of the original
+document, each carrying enough provenance for a later citation to resolve.
 
-Pages are split into retrieval-sized chunks, never across a page boundary: a
-citation naming two pages cannot be verified by the student in one click.
+    Original file -> Source units -> (Phase 2) Retrieval chunks -> Embeddings
+
+Source units are deliberately NOT retrieval chunks. They preserve the document
+as it is, so a change of chunking strategy is a re-chunk rather than a
+re-extraction. Chunking lives in app.retrieval and reads from this layer.
+
+The rule this module enforces above all others: it records what the document
+says, never what a model knows. No step here calls a language model, so a slide
+reading "Addition / 1 + 1 = 2" cannot become anything else. Decomposing that
+into subtraction or multiplication is inference, belongs to Course Intelligence,
+and must be labelled as inference there.
 """
 
 from __future__ import annotations
 
 import hashlib
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import structlog
 
-from app.core.enums import MaterialType, ProvenanceType
-from app.core.schemas import Chunk, SourceRef
-from app.extraction.base import ExtractionResult
+from app.core.enums import MaterialType, ProcessingState, ProvenanceType
+from app.core.schemas import Chunk
+from app.documents.source_units import (
+    EXTRACTOR_VERSION,
+    ContentStatistics,
+    ExtractionMethod,
+    LocatorType,
+    ProcessedDocument,
+    SourceUnit,
+    classify_content,
+    content_hash,
+    measure,
+    utc_now,
+)
+from app.extraction.base import ExtractionError, ExtractionResult
 from app.extraction.docx import DocxExtractor
+from app.extraction.image import ImageExtractor
 from app.extraction.pdf import PdfExtractor
 from app.extraction.pptx import PptxExtractor
-from app.retrieval.chunking import chunk_units
 
 logger = structlog.get_logger(__name__)
 
-_EXTRACTORS = (PdfExtractor(), PptxExtractor(), DocxExtractor())
+_EXTRACTORS = (
+    PdfExtractor(),
+    PptxExtractor(),
+    DocxExtractor(),
+    ImageExtractor(),
+)
 
 
-def content_hash(text: str) -> str:
-    """Stable fingerprint of a chunk's text.
+# How each material type locates its content. Claiming a page number for a
+# format that has none would fabricate a citation, so DOCX locates by section.
+_LOCATORS = {
+    MaterialType.PPTX: LocatorType.SLIDE,
+    MaterialType.DOCX: LocatorType.SECTION,
+    MaterialType.IMAGE: LocatorType.IMAGE,
+}
 
-    Used to detect duplicate uploads and to tell whether a re-extraction
-    actually changed anything.
+
+def file_hash(data: bytes) -> str:
+    """Fingerprint of the uploaded file, for duplicate detection.
+
+    Laravel decides what to do about a duplicate: keep both, replace, cancel.
+    This service only reports the fact.
     """
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashlib.sha256(data).hexdigest()
 
 
 def get_extractor(material_type: MaterialType):
@@ -44,36 +79,125 @@ def get_extractor(material_type: MaterialType):
     return None
 
 
-def to_chunks(
+def _leaf_heading(heading_path: str | None) -> str | None:
+    """The last element of a heading path, which is a unit's own heading."""
+    if not heading_path:
+        return None
+    return heading_path.split(" > ")[-1]
+
+
+def to_source_units(
+    result: ExtractionResult, course_uuid: UUID, material_uuid: UUID
+) -> list[SourceUnit]:
+    """Convert extracted units into traceable source units."""
+    locator_type = _LOCATORS.get(result.material_type, LocatorType.PAGE)
+    units: list[SourceUnit] = []
+
+    for sequence, extracted in enumerate(result.units):
+        metadata = dict(extracted.metadata)
+        from_ocr = bool(metadata.get("from_ocr"))
+
+        units.append(
+            SourceUnit(
+                material_uuid=material_uuid,
+                course_uuid=course_uuid,
+                material_type=result.material_type,
+                locator_type=locator_type,
+                # A DOCX section ordinal is not a page a reader can turn to, so
+                # it is not offered as a locator value.
+                locator_value=(
+                    None
+                    if locator_type is LocatorType.SECTION
+                    else extracted.page_or_slide
+                ),
+                heading=_leaf_heading(extracted.section),
+                heading_path=extracted.section,
+                raw_text=extracted.raw_text or extracted.text,
+                normalized_text=extracted.text,
+                content_type=classify_content(
+                    extracted.text, has_heading=bool(extracted.section)
+                ),
+                sequence=sequence,
+                extraction_method=(
+                    ExtractionMethod.OCR if from_ocr else ExtractionMethod.NATIVE
+                ),
+                extraction_confidence=extracted.confidence,
+                statistics=measure(
+                    extracted.text, image_count=int(metadata.get("image_count", 0))
+                ),
+                content_hash=content_hash(extracted.text),
+                warnings=list(metadata.get("warnings", [])),
+                metadata=metadata,
+            )
+        )
+    return units
+
+
+def _aggregate(units: list[SourceUnit]) -> ContentStatistics:
+    """Sum per-unit statistics into a document-level view."""
+    totals = ContentStatistics()
+    for unit in units:
+        stats = unit.statistics
+        totals = ContentStatistics(
+            character_count=totals.character_count + stats.character_count,
+            word_count=totals.word_count + stats.word_count,
+            heading_count=totals.heading_count + stats.heading_count,
+            paragraph_count=totals.paragraph_count + stats.paragraph_count,
+            bullet_count=totals.bullet_count + stats.bullet_count,
+            table_count=totals.table_count + stats.table_count,
+            formula_count=totals.formula_count + stats.formula_count,
+            code_count=totals.code_count + stats.code_count,
+            image_count=totals.image_count + stats.image_count,
+        )
+    return totals
+
+
+def _assemble(
     result: ExtractionResult,
+    data: bytes,
+    material_type: MaterialType,
     course_uuid: UUID,
     material_uuid: UUID,
-    provenance_type: ProvenanceType,
-) -> list[Chunk]:
-    """Convert extracted units into chunks with citations attached.
+    started: object | None = None,
+) -> tuple[list[SourceUnit], ProcessedDocument]:
+    """Build source units and the document summary from an extraction result."""
+    started = started or utc_now()
+    units = to_source_units(result, course_uuid, material_uuid)
+    reliable = sum(1 for unit in units if unit.is_reliable)
 
-    `provenance_type` comes from Laravel, which knows whether the student
-    uploaded their lecturer's material or their own notes. The AI service cannot
-    infer that from the file itself and must not guess.
-    """
-    return [
-        Chunk(
-            chunk_uuid=uuid4(),
-            course_uuid=course_uuid,
-            source=SourceRef(
-                material_uuid=material_uuid,
-                material_type=result.material_type,
-                page_or_slide=piece.page_or_slide,
-                section=piece.section,
-                provenance_type=provenance_type,
-            ),
-            text=piece.text,
-            content_hash=content_hash(piece.text),
-            extraction_confidence=piece.confidence,
-            metadata=dict(piece.metadata),
-        )
-        for piece in chunk_units(result.units)
-    ]
+    document = ProcessedDocument(
+        material_uuid=material_uuid,
+        course_uuid=course_uuid,
+        material_type=material_type,
+        file_hash=file_hash(data),
+        file_bytes=len(data),
+        processing_status=result.state,
+        total_source_units=len(units),
+        reliable_source_units=reliable,
+        uncertain_source_units=len(units) - reliable,
+        failed_locators=list(result.unreadable_pages),
+        overall_extraction_confidence=round(result.mean_confidence, 3),
+        native_extraction_used=any(
+            u.extraction_method is ExtractionMethod.NATIVE for u in units
+        ),
+        ocr_used=any(u.extraction_method is ExtractionMethod.OCR for u in units),
+        statistics=_aggregate(units),
+        warnings=sorted({w for unit in units for w in unit.warnings}),
+        processing_started_at=started,
+        processing_completed_at=utc_now(),
+    )
+
+    logger.info(
+        "material.processed",
+        material_uuid=str(material_uuid),
+        state=result.state.value,
+        source_units=len(units),
+        reliable=reliable,
+        ocr_used=document.ocr_used,
+        extractor_version=EXTRACTOR_VERSION,
+        duration_seconds=document.duration_seconds,
+    )
+    return units, document
 
 
 def process_material(
@@ -82,60 +206,86 @@ def process_material(
     course_uuid: UUID,
     material_uuid: UUID,
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
-) -> tuple[list[Chunk], ExtractionResult]:
-    """Extract a file and produce citable chunks.
+) -> tuple[list[SourceUnit], ProcessedDocument]:
+    """Extract a file into source units and a document-level summary.
 
-    Raises ExtractionError when the file cannot be read at all. Partial results
-    return normally: the readable pages are still worth having, and the gaps are
-    carried on the result.
+    Raises ExtractionError when the file cannot be read at all. A partial result
+    returns normally: the readable portions are still worth having, and the gaps
+    are named on the document.
+    """
+    units, document, _ = process_and_describe(
+        data, material_type, course_uuid, material_uuid, provenance_type
+    )
+    return units, document
+
+
+def process_and_describe(
+    data: bytes,
+    material_type: MaterialType,
+    course_uuid: UUID,
+    material_uuid: UUID,
+    provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
+) -> tuple[list[SourceUnit], ProcessedDocument, ExtractionResult]:
+    """Process a material and also return the raw extraction result.
+
+    The extraction result carries the per-gap reasons that summarise() renders,
+    which the document-level summary deliberately does not duplicate.
     """
     extractor = get_extractor(material_type)
     if extractor is None:
-        from app.extraction.base import ExtractionError
-
         raise ExtractionError(
-            code="unsupported_material_type",
+            code="unsupported_file_type",
             detail=f"No extractor for {material_type.value}",
         )
-
     result = extractor.extract(data)
-    chunks = to_chunks(result, course_uuid, material_uuid, provenance_type)
-
-    assessment_safe = sum(1 for c in chunks if c.is_assessment_safe())
-    logger.info(
-        "material.processed",
-        material_uuid=str(material_uuid),
-        state=result.state.value,
-        chunks=len(chunks),
-        assessment_safe=assessment_safe,
-        unreadable_pages=len(result.unreadable_pages),
+    units, document = _assemble(
+        result, data, material_type, course_uuid, material_uuid
     )
-    return chunks, result
+    return units, document, result
 
 
-def summarise(result: ExtractionResult, chunks: list[Chunk]) -> dict:
+def to_chunks(
+    units: list[SourceUnit],
+    provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
+) -> list[Chunk]:
+    """Derive retrieval chunks from source units.
+
+    The seam between the two layers; the splitting itself lives in
+    app.retrieval.chunking. Kept separate from extraction so a change of
+    chunking strategy never requires re-reading the original file.
+    """
+    from app.retrieval.chunking import chunk_source_units
+
+    return chunk_source_units(units, provenance_type)
+
+
+def summarise(document: ProcessedDocument, result: ExtractionResult) -> dict:
     """Build the job result Laravel stores and renders.
 
-    Deliberately reports `unreadable_pages` explicitly: the UI must be able to
-    tell the student which pages are missing, not just that something went wrong.
+    Reports gaps by name and reason, not just as a count: the student must be
+    able to see which part of their material failed and why.
     """
     return {
-        "processing_state": result.state.value,
-        "total_pages": result.total_pages,
-        "readable_pages": len(result.units),
-        "unreadable_pages": result.unreadable_pages,
-        "chunk_count": len(chunks),
-        "assessment_safe_chunks": sum(1 for c in chunks if c.is_assessment_safe()),
-        "mean_extraction_confidence": round(result.mean_confidence, 3),
-        "is_large_document": result.is_large,
-        # Named gaps where a number is meaningless, e.g. a Word heading.
-        "unreadable_labels": result.unreadable_labels,
-        # One line per gap saying which part failed and why, so the student
-        # can act on it rather than being told only that something failed.
+        "processing_status": document.processing_status.value,
+        "extractor_version": document.extractor_version,
+        "file_hash": document.file_hash,
+        "total_source_units": document.total_source_units,
+        "reliable_source_units": document.reliable_source_units,
+        "uncertain_source_units": document.uncertain_source_units,
+        "overall_extraction_confidence": document.overall_extraction_confidence,
+        "native_extraction_used": document.native_extraction_used,
+        "ocr_used": document.ocr_used,
+        "failed_locators": document.failed_locators,
         "gap_descriptions": result.describe_gaps(),
-        # Units that read successfully but carry images text extraction
-        # cannot see. Not a failure, but coverage of them is incomplete.
-        "units_with_unread_visuals": sum(
-            1 for u in result.units if u.metadata.get("has_unread_visuals")
-        ),
+        "warnings": document.warnings,
+        # Objective measurements only. Whether a topic is adequately covered is
+        # a Course Intelligence decision, not an extraction one.
+        "statistics": document.statistics.model_dump(),
+        "text_density": document.statistics.text_density,
+        "duration_seconds": document.duration_seconds,
     }
+
+
+def is_ready(state: ProcessingState) -> bool:
+    """Whether a document is usable by later phases."""
+    return state in {ProcessingState.READY, ProcessingState.PARTIAL}

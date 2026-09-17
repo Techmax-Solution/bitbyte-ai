@@ -20,7 +20,7 @@ from uuid import uuid4
 
 from app.core.config import get_settings
 from app.core.enums import MaterialType
-from app.documents.pipeline import process_material, summarise
+from app.documents.pipeline import process_and_describe, summarise
 from app.extraction.base import ExtractionError
 
 EXTENSIONS = {
@@ -76,7 +76,7 @@ def run_one(path: Path, args: argparse.Namespace) -> bool:
     print(f"\n{BOLD}{path.name}{RESET} {DIM}({size_mb:.1f} MB, {material_type.value}){RESET}")
 
     try:
-        chunks, result = process_material(
+        units, document, result = process_and_describe(
             data=path.read_bytes(),
             material_type=material_type,
             course_uuid=uuid4(),
@@ -88,47 +88,51 @@ def run_one(path: Path, args: argparse.Namespace) -> bool:
             print(f"           {exc.detail}")
         return False
 
-    summary = summarise(result, chunks)
-    state = summary["processing_state"]
+    summary = summarise(document, result)
+    state = summary["processing_status"]
     state_colour = {"ready": GREEN, "partial": YELLOW}.get(state, RED)
     noun = unit_label(material_type)
 
     print(
         f"  state={colour(state, state_colour)}  "
-        f"{noun}s={summary['total_pages']}  "
-        f"readable={summary['readable_pages']}  "
-        f"chunks={summary['chunk_count']}  "
-        f"assessment-safe={summary['assessment_safe_chunks']}"
+        f"units={summary['total_source_units']}  "
+        f"reliable={summary['reliable_source_units']}  "
+        f"confidence={summary['overall_extraction_confidence']}  "
+        f"ocr={'yes' if summary['ocr_used'] else 'no'}"
     )
 
-    if summary["unreadable_pages"]:
+    if summary["failed_locators"]:
         # Name the gaps where a number means nothing to the reader.
         descriptions = summary.get("gap_descriptions") or []
         print(colour(f"  {len(descriptions)} gap(s):", YELLOW))
         for line in descriptions:
             print(colour(f"    - {line}", YELLOW))
-    if summary["is_large_document"]:
-        print(colour("  note: large document; may be a textbook", YELLOW))
 
     if args.summary:
         return True
 
     print()
-    for chunk in chunks:
-        if args.page and chunk.source.page_or_slide != args.page:
+    for unit in units:
+        if args.page and unit.locator_value != args.page:
             continue
 
-        heading = chunk.source.section or ""
+        heading = unit.heading_path or ""
         print(
-            f"  {noun} {chunk.source.page_or_slide:>3}  "
-            f"conf {confidence_marker(chunk.extraction_confidence)}  "
-            f"{colour(preview(heading, 40), BOLD) if heading else ''}"
+            f"  {unit.citation():<14} "
+            f"conf {confidence_marker(unit.extraction_confidence)}  "
+            f"{unit.content_type.value:<9} "
+            f"{colour(preview(heading, 34), BOLD) if heading else ''}"
         )
-        body = chunk.text if args.full else preview(chunk.text, 100)
-        for line in body.split("\n") if args.full else [body]:
+        body = (
+            unit.normalized_text
+            if args.full
+            else preview(unit.normalized_text, 96)
+        )
+        for line in body.split(chr(10)) if args.full else [body]:
             print(f"      {DIM}{line}{RESET}")
         if args.full:
             print()
+
 
     return True
 

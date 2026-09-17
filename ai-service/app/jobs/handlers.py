@@ -14,7 +14,7 @@ from app.core.enums import (
     ProvenanceType,
 )
 from app.core.schemas import JobStatus
-from app.documents.pipeline import process_material, summarise
+from app.documents.pipeline import process_and_describe, summarise
 from app.extraction.base import ExtractionError
 from app.jobs.worker import HandlerResult, JobFailure, register_handler
 
@@ -83,7 +83,7 @@ def handle_document_processing(job: JobStatus) -> HandlerResult:
     )
 
     try:
-        chunks, result = process_material(
+        units, document, result = process_and_describe(
             data=data,
             material_type=material_type,
             course_uuid=job.course_uuid,
@@ -97,11 +97,13 @@ def handle_document_processing(job: JobStatus) -> HandlerResult:
             retryable=exc.code not in NON_RETRYABLE_EXTRACTION_CODES,
         ) from exc
 
-    payload = summarise(result, chunks)
+    payload = summarise(document, result)
     payload["material_uuid"] = material_uuid
-    # Chunks are returned inline while there is no vector store to write them
-    # to. Phase 2 persists them and returns identifiers instead.
-    payload["chunks"] = [c.model_dump(mode="json") for c in chunks]
+    payload["processed_document_uuid"] = str(document.uuid)
+    # Source units are returned inline while there is no store to write them to.
+    # They are the faithful record of the document; retrieval chunks are derived
+    # from them in Phase 2 rather than replacing them.
+    payload["source_units"] = [u.model_dump(mode="json") for u in units]
 
     return HandlerResult(
         data=payload,
