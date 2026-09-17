@@ -31,7 +31,7 @@ from app.extraction.base import (
     ExtractionError,
     ExtractionResult,
 )
-from app.extraction.pdf import score_confidence
+from app.extraction.pdf import _normalise, score_confidence
 
 logger = structlog.get_logger(__name__)
 
@@ -75,7 +75,7 @@ def _table_text(table: Table) -> str:
     """Flatten a table into pipe-separated rows, preserving row grouping."""
     lines = []
     for row in table.rows:
-        cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+        cells = [_normalise(cell.text).replace("\n", " ") for cell in row.cells]
         if any(cells):
             lines.append(" | ".join(cells))
     return "\n".join(lines)
@@ -215,7 +215,7 @@ class DocxExtractor:
                     sections[-1].lines.append(table_text)
                 continue
 
-            text = block.text.strip()
+            text = _normalise(block.text)
             if not text:
                 continue
 

@@ -31,7 +31,7 @@ from app.extraction.base import (
     ExtractionError,
     ExtractionResult,
 )
-from app.extraction.pdf import score_confidence
+from app.extraction.pdf import _normalise, score_confidence
 
 logger = structlog.get_logger(__name__)
 
@@ -109,8 +109,14 @@ def _shape_text(shape) -> str:
 
 
 def _clean(text: str) -> str:
-    """Collapse the ragged whitespace decks accumulate, preserving line breaks."""
-    lines = [line.strip() for line in text.split("\n")]
+    """Collapse the ragged whitespace decks accumulate, preserving line breaks.
+
+    Applies the same Unicode normalisation as PDF text, so the same sentence
+    hashes identically whichever format it arrived in. Without that, a lecturer
+    who publishes both a deck and a PDF of the same content produces two chunks
+    that duplicate detection cannot recognise as the same.
+    """
+    lines = [_normalise(line) for line in text.split("\n")]
     return "\n".join(line for line in lines if line)
 
 

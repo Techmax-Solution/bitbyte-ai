@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 
 import structlog
 from pypdf import PdfReader
@@ -43,16 +44,25 @@ _BLANK_LINES = re.compile(r"\n{3,}")
 _LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi"}
 
 
+# Invisible characters PDF text layers carry: zero-width space, zero-width
+# non-joiner and joiner, byte-order mark, and soft hyphen. They render as
+# nothing but break exact matching, so "inner<ZWSP>join" would never match a
+# search for "innerjoin".
+_INVISIBLE = re.compile("[​‌‍﻿­]")
+
+
 def _normalise(raw: str) -> str:
     """Tidy extracted text without changing what it says.
 
     PDF text layers carry hyphenation at line breaks, ligature codepoints and
-    ragged whitespace. Left alone these corrupt both search and citations: a
+    invisible characters and ragged whitespace. Left alone these corrupt both
+    search and citations: a
     reader searching for "classification" would miss "classi-\\nfication".
     """
-    text = raw
+    text = unicodedata.normalize("NFKC", raw)
     for ligature, replacement in _LIGATURES.items():
         text = text.replace(ligature, replacement)
+    text = _INVISIBLE.sub("", text)
     # Rejoin words split across a line break by hyphenation.
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
     text = _WHITESPACE.sub(" ", text)
