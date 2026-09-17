@@ -213,6 +213,7 @@ class PdfExtractor:
         reader = self._open(data)
         units: list[ExtractedUnit] = []
         unreadable: list[int] = []
+        reasons: dict[int, str] = {}
 
         # First pass: read every page. Headings are assigned afterwards, because
         # recognising a running header needs the whole document - a line is only
@@ -224,6 +225,7 @@ class PdfExtractor:
             except Exception:  # noqa: BLE001 - one bad page must not fail the file
                 logger.warning("pdf.page_extract_failed", page=index)
                 unreadable.append(index)
+                reasons[index] = "the page could not be parsed"
                 continue
 
             text = _normalise(raw)
@@ -231,6 +233,11 @@ class PdfExtractor:
                 # Almost certainly a scanned or image-only page. Recorded as a
                 # gap rather than dropped silently.
                 unreadable.append(index)
+                reasons[index] = (
+                    "no text layer, likely a scan or image"
+                    if not text
+                    else "too little text to be usable"
+                )
                 continue
 
             pages.append((index, text))
@@ -254,6 +261,7 @@ class PdfExtractor:
             units=units,
             total_pages=total,
             unreadable_pages=unreadable,
+            gap_reasons=reasons,
             is_large=total > get_settings().large_document_warning_pages,
         )
 

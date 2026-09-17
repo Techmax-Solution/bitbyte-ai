@@ -133,6 +133,12 @@ stable than a page number, because reformatting does not move it.
 `provenance_type` is one of `lecturer_source`, `student_source`,
 `supplementary`, `ai_inference`, `insufficient_evidence` (PRD 18).
 
+A `partial` result carries `gap_descriptions`: one line per gap naming the
+part that failed and why, e.g. `slide 10: contains only 2 images` or
+`"METHODOLOGY": the heading has no content beneath it`. The PRD requires
+identifying affected parts rather than reporting only that something failed, so
+Laravel should render these rather than a generic message.
+
 `insufficient_evidence` is a **successful** response. "There isn't enough
 reliable evidence in your course materials" is correct behavior, not a failure.
 

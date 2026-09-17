@@ -164,6 +164,32 @@ def _clean(text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _describe_empty_slide(slide) -> str:
+    """Why a slide produced no text.
+
+    A slide holding a diagram is a different problem from an empty placeholder:
+    the first needs replacing with something readable, the second is usually a
+    layout artefact the student can ignore. Saying which saves them opening the
+    deck to find out.
+    """
+    pictures = 0
+    charts = 0
+    for shape in slide.shapes:
+        kind = str(shape.shape_type or "")
+        if "PICTURE" in kind:
+            pictures += 1
+        elif "CHART" in kind or "DIAGRAM" in kind:
+            charts += 1
+
+    if charts:
+        return "contains only a chart or diagram"
+    if pictures == 1:
+        return "contains only an image"
+    if pictures > 1:
+        return f"contains only {pictures} images"
+    return "no text on the slide"
+
+
 class PptxExtractor:
     """Extracts text from PowerPoint decks one slide at a time."""
 
@@ -182,6 +208,7 @@ class PptxExtractor:
 
         units: list[ExtractedUnit] = []
         unreadable: list[int] = []
+        reasons: dict[int, str] = {}
 
         for index, slide in enumerate(slides, start=1):
             try:
@@ -189,12 +216,14 @@ class PptxExtractor:
             except Exception:  # noqa: BLE001 - one bad slide must not fail the deck
                 logger.warning("pptx.slide_extract_failed", slide=index)
                 unreadable.append(index)
+                reasons[index] = "the slide could not be parsed"
                 continue
 
             if unit is None:
                 # Image-only or empty slide: a real gap in coverage, recorded
                 # rather than silently skipped.
                 unreadable.append(index)
+                reasons[index] = _describe_empty_slide(slide)
                 continue
 
             units.append(unit)
@@ -204,6 +233,7 @@ class PptxExtractor:
             units=units,
             total_pages=len(slides),
             unreadable_pages=unreadable,
+            gap_reasons=reasons,
             is_large=len(slides) > get_settings().large_document_warning_pages,
         )
 

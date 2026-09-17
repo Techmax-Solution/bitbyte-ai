@@ -170,6 +170,7 @@ class DocxExtractor:
         units: list[ExtractedUnit] = []
         skipped: list[int] = []
         empty_headings: list[str] = []
+        reasons: dict[int, str] = {}
         index = 0
 
         for position, section in enumerate(sections):
@@ -184,6 +185,7 @@ class DocxExtractor:
                     index += 1
                     skipped.append(index)
                     empty_headings.append(section.label or f"section {index}")
+                    reasons[index] = "the heading has no content beneath it"
                 continue
 
             for part in _split_long(text, MAX_SECTION_CHARS):
@@ -208,6 +210,7 @@ class DocxExtractor:
             unreadable_pages=skipped,
             is_large=index > get_settings().large_document_warning_pages,
             unreadable_labels=empty_headings,
+            gap_reasons=reasons,
         )
 
         if result.state is ProcessingState.FAILED:

@@ -70,10 +70,29 @@ class ExtractionResult:
     # Within the hard limit but large enough that it may be a textbook rather
     # than course material. Laravel can warn the student; it is not an error.
     is_large: bool = False
-    # Human-readable names for the gaps, where numbers alone are unhelpful. A
-    # Word file has no pages, so "METHODOLOGY" tells the student far more than
-    # "section 8" about what did not come through.
+    # Why each gap could not be read, keyed by page/slide/section number. The
+    # PRD requires identifying the affected parts, not just flagging that
+    # something failed: a student who knows slide 10 is an image can replace it,
+    # whereas "processing incomplete" leaves them with nothing to act on.
     unreadable_labels: list[str] = field(default_factory=list)
+    gap_reasons: dict[int, str] = field(default_factory=dict)
+
+    def describe_gaps(self) -> list[str]:
+        """One human-readable line per gap, for the UI and the CLI."""
+        unit = {
+            MaterialType.PPTX: "slide",
+            MaterialType.DOCX: "section",
+        }.get(self.material_type, "page")
+
+        described = []
+        for number in self.unreadable_pages:
+            reason = self.gap_reasons.get(number, "no readable text")
+            label = self.unreadable_labels[
+                self.unreadable_pages.index(number)
+            ] if len(self.unreadable_labels) == len(self.unreadable_pages) else None
+            name = f'"{label}"' if label else f"{unit} {number}"
+            described.append(f"{name}: {reason}")
+        return described
 
     @property
     def state(self) -> ProcessingState:

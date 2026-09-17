@@ -131,4 +131,7 @@ def summarise(result: ExtractionResult, chunks: list[Chunk]) -> dict:
         "is_large_document": result.is_large,
         # Named gaps where a number is meaningless, e.g. a Word heading.
         "unreadable_labels": result.unreadable_labels,
+        # One line per gap saying which part failed and why, so the student
+        # can act on it rather than being told only that something failed.
+        "gap_descriptions": result.describe_gaps(),
     }
