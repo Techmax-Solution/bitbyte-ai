@@ -137,3 +137,77 @@ def _load_material(job: JobStatus) -> bytes:
             retryable=True,
         )
     return file.read_bytes()
+
+
+@register_handler(JobType.RETRIEVAL_INDEXING)
+def handle_retrieval_indexing(job: JobStatus) -> HandlerResult:
+    """Build the retrieval index for an already-processed material.
+
+    Separate from document processing so a chunking or embedding change can be
+    replayed without re-reading the original file, which is the whole point of
+    keeping source units and retrieval chunks apart.
+    """
+    from app.core.database import session_scope
+    from app.documents.pipeline import process_and_describe
+    from app.retrieval.indexing import index_material
+
+    material_uuid = _required(job, "material_uuid")
+    raw_type = _required(job, "material_type")
+
+    try:
+        material_type = MaterialType(raw_type)
+    except ValueError:
+        raise JobFailure(
+            code="unsupported_material_type",
+            detail=f"Unknown material_type: {raw_type}",
+            retryable=False,
+        ) from None
+
+    data = _load_material(job)
+    provenance = ProvenanceType(
+        job.payload.get("provenance_type", ProvenanceType.LECTURER_SOURCE.value)
+    )
+
+    try:
+        units, document, _ = process_and_describe(
+            data=data,
+            material_type=material_type,
+            course_uuid=job.course_uuid,
+            material_uuid=UUID(material_uuid),
+            provenance_type=provenance,
+        )
+    except ExtractionError as exc:
+        raise JobFailure(
+            code=exc.code,
+            detail=exc.detail,
+            retryable=exc.code not in NON_RETRYABLE_EXTRACTION_CODES,
+        ) from exc
+
+    with session_scope() as session:
+        result = index_material(
+            session,
+            units,
+            document,
+            provenance_type=provenance,
+            force=bool(job.payload.get("force_reindex")),
+        )
+        payload = {
+            "material_uuid": material_uuid,
+            "index_uuid": str(result.index.uuid),
+            "index_state": result.state,
+            "chunk_count": result.chunk_count,
+            "embedded_count": result.embedded_count,
+            "reused": result.reused,
+            "embedding_model": result.index.embedding_model,
+            "chunking_version": result.index.chunking_version,
+            "duration_seconds": round(result.duration_seconds, 3),
+        }
+
+    from app.retrieval.models import IndexState
+
+    return HandlerResult(
+        data=payload,
+        # A partly-embedded index is usable via lexical search; saying READY
+        # would claim semantic coverage it does not have.
+        partial=result.state == IndexState.PARTIAL.value,
+    )

@@ -248,15 +248,60 @@ def to_chunks(
     units: list[SourceUnit],
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
 ) -> list[Chunk]:
-    """Derive retrieval chunks from source units.
+    """Derive citable retrieval chunks from source units.
 
-    The seam between the two layers; the splitting itself lives in
-    app.retrieval.chunking. Kept separate from extraction so a change of
-    chunking strategy never requires re-reading the original file.
+    The seam between the two layers. Splitting lives in app.retrieval.chunking;
+    this converts its drafts into the Chunk contract shared with Laravel, so a
+    change of chunking strategy never requires re-reading the original file.
     """
+    from uuid import uuid4
+
+    from app.core.schemas import SourceRef
+    from app.documents.source_units import LocatorType as _LocatorType
     from app.retrieval.chunking import chunk_source_units
 
-    return chunk_source_units(units, provenance_type)
+    chunks: list[Chunk] = []
+    for draft in chunk_source_units(units, provenance_type):
+        chunks.append(
+            Chunk(
+                chunk_uuid=uuid4(),
+                course_uuid=draft.course_uuid,
+                source=SourceRef(
+                    material_uuid=draft.material_uuid,
+                    material_type=_material_type_of(units, draft.material_uuid),
+                    # A DOCX has no page a reader can turn to, so its citation
+                    # resolves by heading path instead of a fabricated number.
+                    page_or_slide=(
+                        None
+                        if draft.locator_type is _LocatorType.SECTION
+                        or not draft.locator_values
+                        else draft.locator_values[0]
+                    ),
+                    section=draft.heading_path,
+                    provenance_type=provenance_type,
+                ),
+                text=draft.text,
+                content_hash=draft.content_hash,
+                extraction_confidence=draft.confidence,
+                metadata={
+                    **draft.metadata,
+                    "source_unit_uuid": str(draft.source_unit_uuids[0])
+                    if draft.source_unit_uuids
+                    else "",
+                    "source_unit_uuids": [str(u) for u in draft.source_unit_uuids],
+                    "locator_values": list(draft.locator_values),
+                },
+            )
+        )
+    return chunks
+
+
+def _material_type_of(units: list[SourceUnit], material_uuid: UUID) -> MaterialType:
+    """The material type of the units a chunk came from."""
+    for unit in units:
+        if unit.material_uuid == material_uuid:
+            return unit.material_type
+    return MaterialType.PDF
 
 
 def summarise(document: ProcessedDocument, result: ExtractionResult) -> dict:

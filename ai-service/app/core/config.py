@@ -23,14 +23,18 @@ class Settings(BaseSettings):
     # service directly, so a service token is sufficient for MVP.
     internal_api_key: str = Field(default="dev-only-change-me")
 
-    database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5432/lumina_ai"
+    # Port 5433 because 5432 is commonly taken by another local Postgres.
+    database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5433/lumina_ai"
     redis_url: str = "redis://localhost:6379/0"
 
     # Model providers. Defaults target the latest Claude models; the provider
     # abstraction in app/providers keeps these swappable.
     generation_model: str = "claude-sonnet-5"
     reasoning_model: str = "claude-opus-5"
-    embedding_dimensions: int = 1024
+    # 1536 is the native size of text-embedding-3-small. It is baked into the
+    # pgvector column, so changing it means re-embedding every chunk; the column
+    # and this value must always agree.
+    embedding_dimensions: int = 1536
     model_timeout_seconds: int = 60
     model_max_retries: int = 3
 

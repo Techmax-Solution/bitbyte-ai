@@ -49,6 +49,7 @@ class JobType(str, Enum):
     """Work Laravel can ask the AI service to perform."""
 
     DOCUMENT_PROCESSING = "document_processing"
+    RETRIEVAL_INDEXING = "retrieval_indexing"
     COURSE_MAP_GENERATION = "course_map_generation"
     LESSON_GENERATION = "lesson_generation"
     FLASHCARD_GENERATION = "flashcard_generation"

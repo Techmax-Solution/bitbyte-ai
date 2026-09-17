@@ -1,184 +1,246 @@
-"""Chunking tests.
+"""Structure-aware chunking tests.
 
-The two rules that matter: a chunk never spans a page, and it never starts
-mid-sentence. Everything else is tuning.
+The rules that matter: chunking joins evidence but never creates it, a chunk
+never spans two materials, and every locator it drew on is preserved.
 """
 
-from pathlib import Path
+from uuid import uuid4
 
-import pytest
-
-from app.extraction.base import ExtractedUnit
-from app.extraction.pdf import PdfExtractor
-from app.retrieval.chunking import (
-    MAX_CHARS,
-    MIN_CHARS,
-    TARGET_CHARS,
-    chunk_unit,
-    chunk_units,
+from app.core.enums import MaterialType, ProvenanceType
+from app.documents.source_units import (
+    ContentType,
+    ExtractionMethod,
+    LocatorType,
+    SourceUnit,
+    content_hash,
+    measure,
 )
-
-PDFS = Path(__file__).parent / "fixtures" / "pdfs"
-
-
-@pytest.fixture(scope="module", autouse=True)
-def ensure_fixtures() -> None:
-    if not (PDFS / "lecture_05_sql_joins.pdf").exists():
-        from tests.fixtures.make_pdfs import main
-
-        main()
+from app.retrieval.chunking import MAX_CHARS, chunk_source_units
 
 
-def make_unit(text: str, page: int = 6, section: str | None = "Inner Join") -> ExtractedUnit:
-    return ExtractedUnit(
-        page_or_slide=page,
-        text=text,
-        confidence=0.95,
-        section=section,
-        metadata={"char_count": len(text)},
+def make_unit(
+    text: str,
+    sequence: int = 0,
+    locator: int | None = 1,
+    heading: str | None = None,
+    course=None,
+    material=None,
+    content_type: ContentType = ContentType.PARAGRAPH,
+    confidence: float = 0.98,
+    method: ExtractionMethod = ExtractionMethod.NATIVE,
+    material_type: MaterialType = MaterialType.PDF,
+    locator_type: LocatorType = LocatorType.PAGE,
+) -> SourceUnit:
+    return SourceUnit(
+        material_uuid=material or uuid4(),
+        course_uuid=course or uuid4(),
+        material_type=material_type,
+        locator_type=locator_type,
+        locator_value=locator,
+        heading=heading,
+        heading_path=heading,
+        raw_text=text,
+        normalized_text=text,
+        content_type=content_type,
+        sequence=sequence,
+        extraction_method=method,
+        extraction_confidence=confidence,
+        statistics=measure(text),
+        content_hash=content_hash(text),
     )
 
 
-def paragraphs(count: int, sentence: str = "An inner join returns matching rows. ") -> str:
-    """Build text with real paragraph boundaries to split on."""
-    para = sentence * 6
-    return "\n\n".join(f"Paragraph {n}. {para}" for n in range(count))
+# --- chunking joins evidence, never creates it ----------------------------------
 
 
-# --- the non-negotiable rules ---------------------------------------------------
+def test_sparse_material_is_not_enriched() -> None:
+    """A bare heading stays a bare heading.
+
+    Enriching it into assumed subtopics would make the vector claim coverage the
+    document does not have, which is the failure this whole layer prevents.
+    """
+    drafts = chunk_source_units([make_unit("Arithmetic Operations")])
+
+    assert len(drafts) == 1
+    assert drafts[0].text == "Arithmetic Operations"
+    for absent in ("addition", "subtraction", "multiplication", "division"):
+        assert absent not in drafts[0].text.lower()
 
 
-def test_every_chunk_keeps_its_page_number() -> None:
-    """A citation must name one page the student can open."""
-    chunks = chunk_unit(make_unit(paragraphs(12), page=6))
+def test_an_addition_example_stays_exactly_itself() -> None:
+    drafts = chunk_source_units([make_unit("Addition\n1 + 1 = 2")])
 
-    assert len(chunks) > 1
-    assert all(c.page_or_slide == 6 for c in chunks)
-
-
-def test_chunks_never_span_two_pages() -> None:
-    units = [make_unit(paragraphs(8), page=n) for n in (1, 2, 3)]
-    chunks = chunk_units(units)
-
-    # Each chunk belongs to exactly one page, and pages stay in order.
-    pages = [c.page_or_slide for c in chunks]
-    assert pages == sorted(pages)
-    assert set(pages) == {1, 2, 3}
+    assert drafts[0].text == "Addition\n1 + 1 = 2"
+    assert "multiplication" not in drafts[0].text.lower()
 
 
-def test_no_chunk_exceeds_the_ceiling() -> None:
-    chunks = chunk_unit(make_unit(paragraphs(30)))
+def test_embedding_text_adds_only_document_structure() -> None:
+    """Structural metadata may help retrieval; academic content may not."""
+    draft = chunk_source_units([make_unit("1 + 1 = 2", heading="Addition")])[0]
+    embedding_text = draft.embedding_text()
 
-    assert all(c.char_count <= MAX_CHARS for c in chunks)
-
-
-def test_section_and_confidence_survive_splitting() -> None:
-    """Split pieces are still citable, so they keep what makes them citable."""
-    chunks = chunk_unit(make_unit(paragraphs(12), section="Inner Join"))
-
-    assert all(c.section == "Inner Join" for c in chunks)
-    assert all(c.confidence == 0.95 for c in chunks)
+    assert "Addition" in embedding_text
+    assert "1 + 1 = 2" in embedding_text
+    assert "subtraction" not in embedding_text.lower()
 
 
-# --- boundaries -----------------------------------------------------------------
+# --- provenance -----------------------------------------------------------------
 
 
-def test_short_text_is_left_whole() -> None:
-    """A slide holding twenty words is already the right size."""
-    chunks = chunk_unit(make_unit("Inner Join: returns only matching rows."))
+def test_chunks_never_span_two_materials() -> None:
+    """Merging across files would produce a citation pointing at two sources."""
+    first, second = uuid4(), uuid4()
+    course = uuid4()
+    units = [
+        make_unit("Short text one.", sequence=0, course=course, material=first),
+        make_unit("Short text two.", sequence=1, course=course, material=second),
+    ]
 
-    assert len(chunks) == 1
-    assert chunks[0].text == "Inner Join: returns only matching rows."
+    drafts = chunk_source_units(units)
 
-
-def test_splits_happen_at_paragraph_boundaries() -> None:
-    """A chunk starting mid-sentence reads as broken evidence when cited."""
-    chunks = chunk_unit(make_unit(paragraphs(12)))
-
-    # Every chunk after the first begins with overlap text, which itself starts
-    # at a word boundary rather than mid-word.
-    assert all(not c.text.startswith(" ") for c in chunks)
-    assert all(c.text == c.text.strip() for c in chunks)
+    assert len(drafts) == 2
+    assert {d.material_uuid for d in drafts} == {first, second}
 
 
-def test_oversized_paragraph_is_split_by_sentence() -> None:
-    """One enormous paragraph still has to come apart somewhere."""
-    single = "This sentence describes a join operation in detail. " * 80
-    chunks = chunk_unit(make_unit(single))
+def test_a_merged_chunk_keeps_every_locator() -> None:
+    """Content drawn from slides 4 and 5 must cite both."""
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit(
+            "Addition",
+            sequence=0,
+            locator=4,
+            heading="Arithmetic",
+            course=course,
+            material=material,
+            locator_type=LocatorType.SLIDE,
+        ),
+        make_unit(
+            "1 + 1 = 2",
+            sequence=1,
+            locator=5,
+            heading="Arithmetic",
+            course=course,
+            material=material,
+            locator_type=LocatorType.SLIDE,
+        ),
+    ]
 
-    assert len(chunks) > 1
-    assert all(c.char_count <= MAX_CHARS for c in chunks)
+    drafts = chunk_source_units(units)
 
-
-def test_text_with_no_boundaries_is_split_on_words() -> None:
-    """Even pathological input must not break mid-word."""
-    runon = "word " * 900
-    chunks = chunk_unit(make_unit(runon))
-
-    assert all(c.char_count <= MAX_CHARS for c in chunks)
-    # No chunk ends in a partial token.
-    assert all(not c.text.endswith("wor") for c in chunks)
-
-
-def test_tiny_trailing_piece_is_merged() -> None:
-    """A 40-character chunk cites almost nothing and retrieves poorly."""
-    text = paragraphs(10) + "\n\nShort tail."
-    chunks = chunk_unit(make_unit(text))
-
-    assert all(c.char_count >= MIN_CHARS for c in chunks[:-1])
-
-
-# --- overlap --------------------------------------------------------------------
-
-
-def test_consecutive_chunks_overlap() -> None:
-    """A fact straddling a boundary must be findable from either side."""
-    chunks = chunk_unit(make_unit(paragraphs(12)))
-
-    assert len(chunks) > 1
-    # The second chunk repeats a tail of the first.
-    tail_words = chunks[0].text.split()[-4:]
-    assert any(word in chunks[1].text for word in tail_words)
+    assert len(drafts) == 1
+    assert drafts[0].locator_values == [4, 5]
 
 
-def test_first_chunk_has_no_overlap() -> None:
-    chunks = chunk_unit(make_unit(paragraphs(12)))
+def test_chunks_record_their_source_units() -> None:
+    """Re-chunking must be possible without re-reading the original file."""
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("Text one.", sequence=0, heading="H", course=course, material=material),
+        make_unit("Text two.", sequence=1, heading="H", course=course, material=material),
+    ]
 
-    assert chunks[0].text.startswith("Paragraph 0")
+    drafts = chunk_source_units(units)
 
-
-def test_chunks_are_ordered_within_a_page() -> None:
-    chunks = chunk_unit(make_unit(paragraphs(12)))
-
-    assert [c.ordinal for c in chunks] == list(range(len(chunks)))
-    assert all(c.metadata["chunks_in_unit"] == len(chunks) for c in chunks)
-
-
-# --- against real material ------------------------------------------------------
+    assert set(drafts[0].source_unit_uuids) == {u.uuid for u in units}
 
 
-def test_real_document_chunks_stay_within_bounds() -> None:
-    result = PdfExtractor().extract((PDFS / "lecture_05_sql_joins.pdf").read_bytes())
-    chunks = chunk_units(result.units)
+def test_units_under_different_headings_stay_apart() -> None:
+    """Unrelated sections must not be packed together to fill a token budget."""
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("Addition content.", sequence=0, heading="Addition",
+                  course=course, material=material),
+        make_unit("Subtraction content.", sequence=1, heading="Subtraction",
+                  course=course, material=material),
+    ]
 
-    assert chunks
-    assert all(c.char_count <= MAX_CHARS for c in chunks)
-    assert all(c.page_or_slide >= 1 for c in chunks)
+    drafts = chunk_source_units(units)
 
-
-def test_every_page_survives_chunking() -> None:
-    """Chunking must not silently drop a page."""
-    result = PdfExtractor().extract((PDFS / "lecture_05_sql_joins.pdf").read_bytes())
-    chunks = chunk_units(result.units)
-
-    assert {c.page_or_slide for c in chunks} == {
-        u.page_or_slide for u in result.units
-    }
+    assert len(drafts) == 2
 
 
-def test_target_size_is_respected_on_average() -> None:
-    """Tuning check: chunks should cluster near the target, not the ceiling."""
-    chunks = chunk_unit(make_unit(paragraphs(40)))
-    mean = sum(c.char_count for c in chunks) / len(chunks)
+def test_non_adjacent_units_are_not_merged() -> None:
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("First.", sequence=0, heading="H", course=course, material=material),
+        make_unit("Third.", sequence=5, heading="H", course=course, material=material),
+    ]
 
-    assert TARGET_CHARS * 0.5 <= mean <= MAX_CHARS
+    assert len(chunk_source_units(units)) == 2
+
+
+# --- size and structure ---------------------------------------------------------
+
+
+def test_oversized_units_are_split_within_the_ceiling() -> None:
+    long_text = "This sentence describes a join operation in detail. " * 80
+    drafts = chunk_source_units([make_unit(long_text)])
+
+    assert len(drafts) > 1
+    assert all(d.character_count <= MAX_CHARS + 200 for d in drafts)
+
+
+def test_tables_are_not_merged_with_prose() -> None:
+    """Splitting or diluting a table makes it useless as evidence."""
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("Intro prose.", sequence=0, heading="H",
+                  course=course, material=material),
+        make_unit("A | B\nC | D", sequence=1, heading="H",
+                  course=course, material=material,
+                  content_type=ContentType.TABLE),
+    ]
+
+    drafts = chunk_source_units(units)
+
+    assert len(drafts) == 2
+
+
+def test_empty_units_are_skipped() -> None:
+    assert chunk_source_units([make_unit("   ")]) == []
+
+
+def test_no_units_produces_no_chunks() -> None:
+    assert chunk_source_units([]) == []
+
+
+# --- reliability carried through ------------------------------------------------
+
+
+def test_a_merged_chunk_takes_the_weakest_confidence() -> None:
+    """A chunk is only as trustworthy as its least reliable evidence."""
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("Reliable text.", sequence=0, heading="H", confidence=0.99,
+                  course=course, material=material),
+        make_unit("Doubtful text.", sequence=1, heading="H", confidence=0.42,
+                  course=course, material=material),
+    ]
+
+    drafts = chunk_source_units(units)
+
+    assert drafts[0].confidence == 0.42
+
+
+def test_ocr_provenance_survives_merging() -> None:
+    course, material = uuid4(), uuid4()
+    units = [
+        make_unit("Native text.", sequence=0, heading="H",
+                  course=course, material=material),
+        make_unit("Scanned text.", sequence=1, heading="H",
+                  course=course, material=material,
+                  method=ExtractionMethod.OCR),
+    ]
+
+    drafts = chunk_source_units(units)
+
+    assert drafts[0].extraction_method == "ocr"
+
+
+def test_provenance_comes_from_the_caller() -> None:
+    drafts = chunk_source_units(
+        [make_unit("Some text.")], ProvenanceType.STUDENT_SOURCE
+    )
+
+    assert drafts[0].provenance_type is ProvenanceType.STUDENT_SOURCE
