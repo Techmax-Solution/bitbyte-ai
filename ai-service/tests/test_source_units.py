@@ -214,3 +214,31 @@ def test_units_are_immutable_once_created() -> None:
 
     with pytest.raises(Exception):
         unit.normalized_text = "something else"
+
+
+# --- false positives found on real material -------------------------------------
+
+
+def test_privacy_prose_is_not_labelled_code() -> None:
+    """Found on a real product document.
+
+    "Private by default" matched a Java access-modifier pattern, so a page of
+    privacy prose was reported as code. A wrong label misleads later phases
+    about what the source contains.
+    """
+    prose = "Private by default; never expose grades or weak topics."
+
+    assert classify_content(prose) is ContentType.PARAGRAPH
+
+
+def test_a_title_page_with_one_pipe_is_not_a_table() -> None:
+    """A version line is prose that happens to contain a pipe."""
+    title = "Product Vision 1\nVersion 1.0 | 12 September 2026"
+
+    assert classify_content(title) is ContentType.PARAGRAPH
+
+
+def test_python_declarations_are_still_recognised() -> None:
+    assert classify_content("def process(data):\n    return data") is (
+        ContentType.CODE
+    )

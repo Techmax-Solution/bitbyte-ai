@@ -267,8 +267,11 @@ _FORMULA_HINT = re.compile(
 _CODE_HINT = re.compile(
     r"\b(SELECT\s+[\w*]+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|"
     r"DELETE\s+FROM|CREATE\s+TABLE|JOIN\s+\w+\s+ON)\b"
-    r"|^\s*(def|class|import|from|function|var|let|const|public|private)\s+\w",
-    re.MULTILINE | re.IGNORECASE,
+    # A declaration must start a line and be followed by a name and a bracket,
+    # so prose opening "Private by default" is not read as a Java field.
+    r"|^\s*(def|class|function)\s+\w+\s*[(:]"
+    r"|^\s*(import|from)\s+[\w.]+\s*$",
+    re.MULTILINE,
 )
 
 _BULLET_LINE = re.compile(r"^\s*([-•*‣◦]|\d+[.)])\s+", re.MULTILINE)
@@ -281,14 +284,15 @@ _TABLE_ROW = re.compile(r"^[^|\n]*\|[^|\n]*(\|[^|\n]*)*$", re.MULTILINE)
 def _looks_like_table(text: str) -> bool:
     """Whether the text is a real delimited table.
 
-    Requires at least two pipe-delimited lines agreeing on column count, so a
-    sentence containing a pipe character does not qualify.
+    Requires at least three pipe-delimited lines agreeing on column count. A
+    title page carrying "Version 1.0 | 12 September 2026" is prose that happens
+    to contain a pipe, and calling it a table misreports the document.
     """
-    rows = [line for line in text.split("\n") if line.count("|") >= 1]
-    if len(rows) < 2:
+    rows = [line for line in text.split(chr(10)) if line.count("|") >= 1]
+    if len(rows) < 3:
         return False
     widths = {line.count("|") for line in rows}
-    return len(widths) == 1 and rows[0].count("|") >= 1
+    return len(widths) == 1
 
 
 def classify_content(text: str, has_heading: bool = False) -> ContentType:
