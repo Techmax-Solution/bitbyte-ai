@@ -146,6 +146,7 @@ def _persist_chunks(
             extraction_confidence=draft.confidence,
             reliability=draft.reliability,
             extraction_method=draft.extraction_method,
+            material_type=draft.material_type.value,
             provenance_type=draft.provenance_type.value,
             word_count=draft.word_count,
             content_type=draft.content_type,

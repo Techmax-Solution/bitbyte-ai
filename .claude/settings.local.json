@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./.venv/Scripts/python.exe -)",
+      "Bash(./.venv/Scripts/python.exe -m ruff check tests/test_retrieval_indexing.py app/retrieval/chunking.py app/retrieval/indexing.py --output-format concise)",
+      "Bash(PYTHONIOENCODING=utf-8 ./.venv/Scripts/python.exe -m pytest -q)"
+    ]
+  }
+}

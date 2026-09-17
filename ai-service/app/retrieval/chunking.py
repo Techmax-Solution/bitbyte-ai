@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from app.core.enums import ProvenanceType
+from app.core.enums import MaterialType, ProvenanceType
 from app.documents.source_units import (
     ContentType,
     LocatorType,
@@ -75,6 +75,10 @@ class ChunkDraft:
     content_type: str
     material_uuid: UUID
     course_uuid: UUID
+    # What kind of material this came from. Carried so retrieval can tell a
+    # syllabus from a lecture: an outline proves a topic is in scope, while
+    # only teaching material proves it can be learned.
+    material_type: MaterialType
     provenance_type: ProvenanceType
     metadata: dict[str, object] = field(default_factory=dict)
 
@@ -204,7 +208,9 @@ def _split_by_sentence(text: str) -> list[str]:
     return final
 
 
-def _draft_from(units: list[SourceUnit], text: str, provenance: ProvenanceType) -> ChunkDraft:
+def _draft_from(
+    units: list[SourceUnit], text: str, provenance: ProvenanceType
+) -> ChunkDraft:
     """Build one draft from the units that contributed to it."""
     first = units[0]
     locators = sorted({u.locator_value for u in units if u.locator_value is not None})
@@ -232,6 +238,7 @@ def _draft_from(units: list[SourceUnit], text: str, provenance: ProvenanceType) 
         content_type=first.content_type.value,
         material_uuid=first.material_uuid,
         course_uuid=first.course_uuid,
+        material_type=first.material_type,
         provenance_type=provenance,
         metadata={
             "unit_count": len(units),
@@ -296,7 +303,9 @@ def chunk_source_units(
             group.append(unit)
             continue
 
-        combined = sum(len(u.normalized_text) for u in group) + len(unit.normalized_text)
+        combined = sum(len(u.normalized_text) for u in group) + len(
+            unit.normalized_text
+        )
         can_group = (
             _same_group(group[-1], unit)
             and not _is_atomic(unit)
