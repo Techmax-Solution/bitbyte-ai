@@ -1,0 +1,213 @@
+"""PDF extraction tests.
+
+Run against real generated PDFs rather than mocks, because the behaviour that
+matters here is what pypdf does with real files.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from app.core.enums import MaterialType, ProcessingState
+from app.extraction.base import ExtractionError
+from app.extraction.pdf import PdfExtractor, score_confidence
+
+PDFS = Path(__file__).parent / "fixtures" / "pdfs"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def ensure_fixtures() -> None:
+    """Generate the fixture PDFs if they are not present."""
+    if not (PDFS / "lecture_05_sql_joins.pdf").exists():
+        from tests.fixtures.make_pdfs import main
+
+        main()
+
+
+@pytest.fixture
+def extractor() -> PdfExtractor:
+    return PdfExtractor()
+
+
+def load(name: str) -> bytes:
+    return (PDFS / name).read_bytes()
+
+
+# --- provenance: the reason this module exists ---------------------------------
+
+
+def test_every_unit_knows_its_page(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+
+    assert [u.page_or_slide for u in result.units] == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
+def test_page_numbers_are_one_indexed_and_correct(extractor: PdfExtractor) -> None:
+    """The sixth page must cite as page 6, not 5.
+
+    Off-by-one here would make every citation in the product point one page
+    away from the evidence.
+    """
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+    page_six = next(u for u in result.units if u.page_or_slide == 6)
+
+    assert "inner join" in page_six.text.lower()
+    # Text unique to page 6, so a wrong page cannot pass by coincidence.
+    assert "excluded entirely" in page_six.text
+
+
+def test_content_stays_on_its_own_page(extractor: PdfExtractor) -> None:
+    """Page boundaries must not bleed, or citations become unverifiable."""
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+    page_six = next(u for u in result.units if u.page_or_slide == 6)
+
+    assert "left outer join" not in page_six.text.lower()
+    assert "optimiser" not in page_six.text.lower()
+
+
+def test_headings_are_detected_as_sections(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+    sections = {u.page_or_slide: u.section for u in result.units}
+
+    assert sections[6] == "Inner Join"
+    assert sections[7] == "Left Outer Join"
+
+
+# --- honest failure: partial and unreadable ------------------------------------
+
+
+def test_scanned_pages_are_reported_as_gaps_not_dropped(
+    extractor: PdfExtractor,
+) -> None:
+    """Pages with no text layer must be named, not silently omitted.
+
+    A course map built from this document would otherwise claim coverage of
+    material the system never actually read.
+    """
+    result = extractor.extract(load("partial_scan.pdf"))
+
+    assert result.state is ProcessingState.PARTIAL
+    assert result.unreadable_pages == [2, 3]
+    assert result.total_pages == 4
+    assert [u.page_or_slide for u in result.units] == [1, 4]
+
+
+def test_partial_result_still_returns_its_readable_pages(
+    extractor: PdfExtractor,
+) -> None:
+    """Two bad pages must not cost the student the other two."""
+    result = extractor.extract(load("partial_scan.pdf"))
+
+    assert len(result.units) == 2
+    assert "readable lecture text" in result.units[0].text
+
+
+def test_clean_document_is_ready(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+
+    assert result.state is ProcessingState.READY
+    assert result.unreadable_pages == []
+
+
+def test_image_only_pdf_fails_with_a_stable_code(extractor: PdfExtractor) -> None:
+    """A scan-only document must say so rather than return empty success."""
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("image_only.pdf"))
+
+    assert exc.value.code == "no_readable_text"
+
+
+def test_password_protected_pdf_is_refused(extractor: PdfExtractor) -> None:
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("encrypted.pdf"))
+
+    assert exc.value.code == "password_protected_pdf"
+
+
+def test_corrupt_pdf_is_refused(extractor: PdfExtractor) -> None:
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("corrupt.pdf"))
+
+    assert exc.value.code in {"corrupt_pdf", "unreadable_pdf"}
+
+
+def test_empty_bytes_are_refused(extractor: PdfExtractor) -> None:
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(b"")
+
+    assert exc.value.code == "empty_file"
+
+
+def test_error_codes_carry_no_file_content(extractor: PdfExtractor) -> None:
+    """Error text reaches support and logs; it must never leak material."""
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("encrypted.pdf"))
+
+    assert "Confidential" not in (exc.value.detail or "")
+
+
+# --- text quality --------------------------------------------------------------
+
+
+def test_hyphenated_words_are_rejoined(extractor: PdfExtractor) -> None:
+    """"classi-\\nfication" must become "classification" or search breaks."""
+    result = extractor.extract(load("hyphenated.pdf"))
+
+    assert "classification" in result.units[0].text
+    assert "classi-" not in result.units[0].text
+
+
+def test_confidence_is_high_for_clean_text(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+    page_six = next(u for u in result.units if u.page_or_slide == 6)
+
+    assert page_six.confidence >= 0.9
+
+
+def test_confidence_scoring_penalises_broken_text_layers() -> None:
+    """Spaced-out characters are the classic broken-extraction signature."""
+    clean = "An inner join returns only rows that match in both relations."
+    broken = "A n i n n e r j o i n r e t u r n s o n l y r o w s t h a t"
+
+    assert score_confidence(clean) > 0.9
+    assert score_confidence(broken) < 0.5
+
+
+def test_confidence_scoring_penalises_symbol_noise() -> None:
+    noise = "§§ ¶¶ ### @@@ ||| ~~~ ^^^ ### %%% &&& *** ((( ))) ___ +++ ==="
+
+    assert score_confidence(noise) < 0.5
+
+
+def test_empty_text_scores_zero_confidence() -> None:
+    assert score_confidence("") == 0.0
+    assert score_confidence("   \n  ") == 0.0
+
+
+# --- supported types -----------------------------------------------------------
+
+
+def test_extractor_supports_pdf_categories(extractor: PdfExtractor) -> None:
+    assert extractor.supports(MaterialType.PDF)
+    assert extractor.supports(MaterialType.COURSE_OUTLINE)
+    assert extractor.supports(MaterialType.PAST_QUESTIONS)
+    assert not extractor.supports(MaterialType.PPTX)
+
+
+def test_short_but_clean_text_stays_assessment_safe() -> None:
+    """Brevity is not a reading failure.
+
+    Regression test: a short-page penalty once scored clean slide bullets at
+    0.70, below the assessment threshold, which would have barred well-read
+    slide decks from backing any quiz question.
+    """
+    bullet = "Inner Join: returns only matching rows"
+
+    assert score_confidence(bullet) >= 0.75
+
+
+def test_broken_text_stays_below_the_assessment_threshold() -> None:
+    """The other half of the same boundary: bad text must not sneak through."""
+    broken = "A n i n n e r j o i n r e t u r n s o n l y r o w s t h a t"
+
+    assert score_confidence(broken) < 0.75

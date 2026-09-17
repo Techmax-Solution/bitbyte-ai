@@ -1,45 +1,128 @@
 """Job handlers.
 
-Each phase registers its handlers here. Phase 1 replaces the document
-processing stub with real extraction.
+Each phase registers its handlers here.
 """
+
+from uuid import UUID
 
 import structlog
 
-from app.core.enums import JobType
+from app.core.enums import (
+    JobType,
+    MaterialType,
+    ProcessingState,
+    ProvenanceType,
+)
 from app.core.schemas import JobStatus
+from app.documents.pipeline import process_material, summarise
+from app.extraction.base import ExtractionError
 from app.jobs.worker import HandlerResult, JobFailure, register_handler
 
 logger = structlog.get_logger(__name__)
 
+# Extraction problems are permanent properties of the file. Retrying a
+# password-protected PDF three times produces the same answer three times and
+# just delays telling the student what is wrong.
+NON_RETRYABLE_EXTRACTION_CODES = frozenset(
+    {
+        "empty_file",
+        "empty_pdf",
+        "corrupt_pdf",
+        "unreadable_pdf",
+        "password_protected_pdf",
+        "no_readable_text",
+        "unsupported_material_type",
+    }
+)
+
+
+def _required(job: JobStatus, key: str) -> str:
+    value = job.payload.get(key)
+    if not value:
+        raise JobFailure(
+            code="invalid_payload",
+            detail=f"payload.{key} is required",
+            retryable=False,
+        )
+    return str(value)
+
 
 @register_handler(JobType.DOCUMENT_PROCESSING)
 def handle_document_processing(job: JobStatus) -> HandlerResult:
-    """Walking-skeleton handler for document processing.
+    """Extract an uploaded material into citable chunks.
 
-    Proves the queue end to end without doing real extraction. Phase 1 replaces
-    the body with the PDF/PPTX/DOCX pipeline; the contract it returns against
-    (material_uuid in, chunks plus processing state out) stays the same.
+    Returns a PARTIAL result when some pages could not be read, so Laravel can
+    show the student exactly which pages are missing rather than implying the
+    document was fully understood.
     """
-    material_uuid = job.payload.get("material_uuid")
-    if not material_uuid:
+    material_uuid = _required(job, "material_uuid")
+    raw_type = _required(job, "material_type")
+
+    try:
+        material_type = MaterialType(raw_type)
+    except ValueError:
         raise JobFailure(
-            code="missing_material_uuid",
-            detail="payload.material_uuid is required",
+            code="unsupported_material_type",
+            detail=f"Unknown material_type: {raw_type}",
+            retryable=False,
+        ) from None
+
+    data = _load_material(job)
+
+    provenance = ProvenanceType(
+        job.payload.get("provenance_type", ProvenanceType.LECTURER_SOURCE.value)
+    )
+
+    try:
+        chunks, result = process_material(
+            data=data,
+            material_type=material_type,
+            course_uuid=job.course_uuid,
+            material_uuid=UUID(material_uuid),
+            provenance_type=provenance,
+        )
+    except ExtractionError as exc:
+        raise JobFailure(
+            code=exc.code,
+            detail=exc.detail,
+            retryable=exc.code not in NON_RETRYABLE_EXTRACTION_CODES,
+        ) from exc
+
+    payload = summarise(result, chunks)
+    payload["material_uuid"] = material_uuid
+    # Chunks are returned inline while there is no vector store to write them
+    # to. Phase 2 persists them and returns identifiers instead.
+    payload["chunks"] = [c.model_dump(mode="json") for c in chunks]
+
+    return HandlerResult(
+        data=payload,
+        partial=result.state is ProcessingState.PARTIAL,
+    )
+
+
+def _load_material(job: JobStatus) -> bytes:
+    """Fetch the file's bytes.
+
+    How files arrive from Laravel is still an open question in the integration
+    contract (presigned URL versus a bytes endpoint). Until that is settled,
+    only a local path is supported, which is enough for fixtures and for the
+    backend container mounting a shared volume.
+    """
+    path = job.payload.get("file_path")
+    if not path:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="payload.file_path is required until file transfer is agreed",
             retryable=False,
         )
 
-    logger.info(
-        "document_processing.stub",
-        correlation_id=job.correlation_id,
-        material_uuid=material_uuid,
-    )
+    from pathlib import Path
 
-    return HandlerResult(
-        data={
-            "material_uuid": material_uuid,
-            "processing_state": "ready",
-            "chunk_count": 0,
-            "note": "stub handler - replaced in Phase 1",
-        }
-    )
+    file = Path(str(path))
+    if not file.is_file():
+        raise JobFailure(
+            code="material_not_found",
+            detail="File path does not exist",
+            retryable=True,
+        )
+    return file.read_bytes()

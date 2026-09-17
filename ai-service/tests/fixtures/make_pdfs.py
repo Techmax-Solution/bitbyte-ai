@@ -1,0 +1,165 @@
+"""Generate the PDF fixtures the extraction tests run against.
+
+Real PDFs rather than mocks, because the failures that matter here are the ones
+pypdf produces on real files. Run: python -m tests.fixtures.make_pdfs
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from pypdf import PdfWriter
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+
+FIXTURES = Path(__file__).parent / "pdfs"
+
+# Page 6 is the one the citation tests assert on: text that appears nowhere else
+# in the document, so a wrong page number cannot accidentally pass.
+LECTURE_PAGES = [
+    ("Database Systems", "Course introduction and module overview."),
+    ("Relational Model", "A relation is a set of tuples sharing an attribute schema."),
+    ("Keys and Constraints", "A primary key uniquely identifies each tuple."),
+    ("Relational Algebra", "Selection, projection and Cartesian product."),
+    ("Introduction to Joins", "Joins combine tuples from two relations."),
+    (
+        "Inner Join",
+        "An inner join returns only rows with a match in both relations. "
+        "Rows without a counterpart are excluded entirely from the result.",
+    ),
+    (
+        "Left Outer Join",
+        "A left outer join keeps every row from the left relation and pads "
+        "missing right-hand values with NULL.",
+    ),
+    ("Query Optimisation", "The optimiser rewrites a query into a cheaper plan."),
+]
+
+
+def _write_text_pdf(path: Path, pages: list[tuple[str, str]]) -> None:
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    width, height = A4
+
+    for heading, body in pages:
+        pdf.setFont("Helvetica-Bold", 16)
+        pdf.drawString(72, height - 96, heading)
+        pdf.setFont("Helvetica", 11)
+        text_object = pdf.beginText(72, height - 130)
+        for line in _wrap(body, 78):
+            text_object.textLine(line)
+        pdf.drawText(text_object)
+        pdf.showPage()
+
+    pdf.save()
+    path.write_bytes(buffer.getvalue())
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    words, lines, current = text.split(), [], ""
+    for word in words:
+        if len(current) + len(word) + 1 > width:
+            lines.append(current)
+            current = word
+        else:
+            current = f"{current} {word}".strip()
+    if current:
+        lines.append(current)
+    return lines
+
+
+def make_lecture() -> None:
+    """A clean, fully readable lecture PDF."""
+    _write_text_pdf(FIXTURES / "lecture_05_sql_joins.pdf", LECTURE_PAGES)
+
+
+def make_partial() -> None:
+    """Readable pages either side of pages that carry no text layer.
+
+    This is the scanned-page case: the document opens fine, but pages 2 and 3
+    have nothing extractable. The extractor must report them as gaps rather
+    than pretending the document is complete.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+
+    pdf.setFont("Helvetica", 12)
+    pdf.drawString(72, height - 96, "Page one is ordinary readable lecture text.")
+    pdf.showPage()
+
+    # Two pages with only a drawn rectangle: visually present, textually empty,
+    # exactly like a scan.
+    for _ in range(2):
+        pdf.rect(72, height - 300, 400, 200, stroke=1, fill=0)
+        pdf.showPage()
+
+    pdf.setFont("Helvetica", 12)
+    pdf.drawString(72, height - 96, "Page four is readable again after the scans.")
+    pdf.showPage()
+
+    pdf.save()
+    (FIXTURES / "partial_scan.pdf").write_bytes(buffer.getvalue())
+
+
+def make_image_only() -> None:
+    """Every page lacks a text layer: nothing can be recovered at all."""
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+    for _ in range(3):
+        pdf.rect(72, height - 300, 400, 200, stroke=1, fill=0)
+        pdf.showPage()
+    pdf.save()
+    (FIXTURES / "image_only.pdf").write_bytes(buffer.getvalue())
+
+
+def make_encrypted() -> None:
+    """A password-protected PDF, which must be refused rather than guessed at."""
+    source = io.BytesIO()
+    pdf = canvas.Canvas(source, pagesize=A4)
+    pdf.drawString(72, 700, "Confidential lecture notes.")
+    pdf.showPage()
+    pdf.save()
+
+    writer = PdfWriter(clone_from=io.BytesIO(source.getvalue()))
+    writer.encrypt("a-real-user-password")
+    out = io.BytesIO()
+    writer.write(out)
+    (FIXTURES / "encrypted.pdf").write_bytes(out.getvalue())
+
+
+def make_corrupt() -> None:
+    """Bytes that claim to be a PDF but are not."""
+    (FIXTURES / "corrupt.pdf").write_bytes(b"%PDF-1.4\nthis is not a real pdf body")
+
+
+def make_hyphenated() -> None:
+    """Text hyphenated across a line break, which must be rejoined."""
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+    text_object = pdf.beginText(72, height - 96)
+    text_object.textLine("Normalisation reduces redundancy through classi-")
+    text_object.textLine("fication of functional dependencies in a schema.")
+    pdf.drawText(text_object)
+    pdf.showPage()
+    pdf.save()
+    (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
+
+
+def main() -> None:
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    make_lecture()
+    make_partial()
+    make_image_only()
+    make_encrypted()
+    make_corrupt()
+    make_hyphenated()
+    for path in sorted(FIXTURES.glob("*.pdf")):
+        print(f"{path.name:32} {path.stat().st_size:>7} bytes")
+
+
+if __name__ == "__main__":
+    main()
