@@ -136,8 +136,12 @@ def test_chunks_record_their_source_units() -> None:
     """Re-chunking must be possible without re-reading the original file."""
     course, material = uuid4(), uuid4()
     units = [
-        make_unit("Text one.", sequence=0, heading="H", course=course, material=material),
-        make_unit("Text two.", sequence=1, heading="H", course=course, material=material),
+        make_unit(
+            "Text one.", sequence=0, heading="H", course=course, material=material
+        ),
+        make_unit(
+            "Text two.", sequence=1, heading="H", course=course, material=material
+        ),
     ]
 
     drafts = chunk_source_units(units)

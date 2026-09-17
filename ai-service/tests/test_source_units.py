@@ -8,6 +8,7 @@ that document text is only ever data.
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.enums import MaterialType
 from app.documents.source_units import (
@@ -212,7 +213,7 @@ def test_units_are_immutable_once_created() -> None:
     """A source unit records what was extracted and must not drift afterwards."""
     unit = make_unit()
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         unit.normalized_text = "something else"
 
 

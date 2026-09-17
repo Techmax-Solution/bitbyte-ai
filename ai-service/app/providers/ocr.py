@@ -94,7 +94,9 @@ class AzureDocumentIntelligenceOcr:
             from azure.core.credentials import AzureKeyCredential
             from azure.core.exceptions import AzureError
         except ImportError as exc:  # pragma: no cover - dependency guard
-            raise OcrUnavailable("azure-ai-documentintelligence is not installed") from exc
+            raise OcrUnavailable(
+                "azure-ai-documentintelligence is not installed"
+            ) from exc
 
         client = DocumentIntelligenceClient(
             self._endpoint, AzureKeyCredential(self._key)

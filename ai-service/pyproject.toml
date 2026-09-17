@@ -29,6 +29,14 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+# UP042 wants StrEnum instead of (str, Enum). That is not a rewrite: on
+# StrEnum, str(member) returns the value, while on (str, Enum) it returns
+# "Class.MEMBER". Every f-string and log field carrying an enum would
+# change output, so the codebase stays on (str, Enum) deliberately.
+#
+# B008 forbids function calls in argument defaults, which is exactly how
+# FastAPI's Depends() is meant to be written.
+ignore = ["UP042", "B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

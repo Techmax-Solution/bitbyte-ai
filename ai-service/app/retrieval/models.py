@@ -15,7 +15,7 @@ Two invariants are enforced here rather than left to callers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from uuid import UUID, uuid4
 
@@ -74,7 +74,7 @@ class ChunkStatus(str, Enum):
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class RetrievalIndex(Base):
@@ -82,10 +82,18 @@ class RetrievalIndex(Base):
 
     __tablename__ = "retrieval_indexes"
 
-    uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True, default=uuid4)
-    course_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
-    material_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
-    processed_document_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    course_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
+    material_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
+    processed_document_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
 
     state: Mapped[str] = mapped_column(String(20), default=IndexState.PENDING.value)
     chunking_version: Mapped[str] = mapped_column(String(20), default=CHUNKING_VERSION)
@@ -101,7 +109,9 @@ class RetrievalIndex(Base):
     embedded_count: Mapped[int] = mapped_column(Integer, default=0)
     failure_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
@@ -127,14 +137,22 @@ class RetrievalChunk(Base):
 
     __tablename__ = "retrieval_chunks"
 
-    uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True, default=uuid4)
+    uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     index_uuid: Mapped[UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("retrieval_indexes.uuid", ondelete="CASCADE")
     )
 
-    course_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
-    material_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
-    processed_document_uuid: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    course_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
+    material_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
+    processed_document_uuid: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), nullable=False
+    )
     source_unit_uuids: Mapped[list[UUID]] = mapped_column(
         ARRAY(PgUUID(as_uuid=True)), default=list
     )
@@ -179,7 +197,9 @@ class RetrievalChunk(Base):
     chunking_version: Mapped[str] = mapped_column(String(20), default=CHUNKING_VERSION)
     metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
 
     index: Mapped[RetrievalIndex] = relationship(back_populates="chunks")
 

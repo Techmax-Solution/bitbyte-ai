@@ -283,7 +283,11 @@ def _diversify(results: list[SearchResult], limit: int) -> list[SearchResult]:
     deferred: list[SearchResult] = []
 
     for result in results:
-        key = result.source_unit_uuids[0] if result.source_unit_uuids else result.chunk_uuid
+        key = (
+            result.source_unit_uuids[0]
+            if result.source_unit_uuids
+            else result.chunk_uuid
+        )
         count = seen_units.get(key, 0)
         if count >= 2:
             deferred.append(result)

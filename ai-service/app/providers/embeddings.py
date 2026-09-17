@@ -96,9 +96,13 @@ class AzureOpenAIEmbeddings:
 
     def embed(self, texts: list[str]) -> EmbeddingBatch:
         if not self.is_configured:
-            raise EmbeddingUnavailable("Azure OpenAI endpoint, key or deployment missing")
+            raise EmbeddingUnavailable(
+                "Azure OpenAI endpoint, key or deployment missing"
+            )
         if not texts:
-            return EmbeddingBatch(vectors=[], model=self.model, dimensions=self.dimensions)
+            return EmbeddingBatch(
+                vectors=[], model=self.model, dimensions=self.dimensions
+            )
 
         try:
             from openai import APIError, AzureOpenAI, RateLimitError
