@@ -223,6 +223,126 @@ material version** to avoid duplicate work on retry.
 that job, so support can trace an issue across both services without asking the
 student to repeat sensitive content.
 
+## Course maps (Phase 3)
+
+The AI service proposes a course map. Laravel stores what the student confirms.
+Nothing on these routes confirms anything, and the service has no endpoint that
+could.
+
+A proposal separates two things that must never collapse into one:
+
+- **scope** - is this topic part of the course? Usually from the syllabus.
+- **coverage** - is there enough uploaded material to actually *learn* it?
+
+A syllabus listing Multiplication settles scope and says nothing about coverage.
+A map that reported the second from the first would send students to revise
+topics their materials never teach, so `coverage_gaps` is a first-class part of
+the response rather than an error.
+
+### Endpoints
+
+```
+POST /api/v1/course-map/propose   { course_uuid, confirmed_map?, persist? }
+POST /api/v1/course-map/diff      { course_uuid, confirmed_map }
+```
+
+Both return `{ proposal, metrics }`. `/propose` stores the result and retires
+the previous one; `/diff` stores nothing and exists to answer "what should I
+tell the student has changed".
+
+The same work runs in the background under job type `course_map_generation`,
+with `course_uuid` on the job and an optional `confirmed_map` in the payload.
+Use the job for a large course; use the endpoint when a request can wait.
+
+### Two fields Laravel must round-trip
+
+This is the part that needs backend work, and both fields exist for the same
+reason: a student's edits have to survive the map being regenerated.
+
+**`origin_key`** - a stable key the service assigns to every proposed topic.
+Store it on the confirmed topic and send it back. It is what lets a student
+rename "Database Normalization" to "Normalization" and still have the service
+recognise the topic when new material arrives. Without it, a rename is only
+protected by the weaker evidence-overlap match, and the AI will eventually put
+its own title back.
+
+**`evidence_fingerprints`** - where each topic was found, as
+`material:locator_type:locator`. Store and return these too. They are the
+fallback identity when `origin_key` is missing, and unlike source unit UUIDs
+they survive reprocessing: a UUID is minted fresh on every extraction run, so
+re-reading a file changes all of them while the pages stay where they were.
+
+`provenance_type` is already sent at indexing time and is now load-bearing here
+as well. A topic found only in `student_source` material is reported as
+`inferred_scope` rather than `probable_scope`, because a student's own notes
+prove they wrote something down, not that it is on the course.
+
+### The confirmed map Laravel sends back
+
+```json
+{
+  "course_uuid": "uuid",
+  "map_version": 3,
+  "topics": [
+    {
+      "uuid": "uuid",
+      "title": "Normalization",
+      "origin_key": "database normalization",
+      "evidence_fingerprints": ["<material-uuid>:page:7"],
+      "sequence": 4,
+      "excluded": false,
+      "student_edited": true,
+      "coverage_status": "adequate"
+    }
+  ]
+}
+```
+
+`student_edited` matters: a rename is only ever *suggested* to someone who has
+not already made the title their own.
+
+### What the service will and will not do to a confirmed map
+
+- An **excluded** topic stays excluded however much new material arrives naming
+  it. When the new material genuinely teaches it, the service emits a
+  `reconsider_exclusion` change and leaves the topic out. It never adds it back.
+- A **renamed** topic keeps the student's title, position and grouping.
+- A confirmed topic the current materials no longer support is **kept**, with a
+  `topic_removal_suggested` change. Topics disappear because a file failed to
+  index, and deleting someone's work over a transient failure is not a trade
+  worth making.
+
+### Status values
+
+`scope_status`: `confirmed_scope` (syllabus), `probable_scope` (lecturer
+material or a past paper), `inferred_scope` (student's own uploads),
+`not_in_scope` (student removed it), `unknown` (nothing in the course anchors
+it).
+
+`coverage_status`: `strong`, `adequate`, `limited`, `mention_only`, `missing`,
+`conflicting`, `low_confidence`.
+
+`mention_only` is the one to surface carefully. A slide reading "Week 3:
+Multiplication" contains the word and teaches nothing, and presenting it as
+coverage is the shortest route to a confident, well-cited, useless study plan.
+
+### Failure codes
+
+Permanent, not worth retrying: `no_usable_sources`,
+`insufficient_course_evidence`, `invalid_model_output`,
+`source_verification_failed`, `dependency_validation_failed`.
+
+A course with nothing indexed yet returns an empty proposal with a warning
+rather than an error. Having no material is an ordinary state of a new course.
+
+### Known limitation
+
+No generation provider is configured, so inferred modules, inferred learning
+objectives and inferred prerequisites are **absent rather than wrong**.
+Everything the map contains is backed by something in a document. When a
+provider is added, anything it produces will carry `is_ai_inferred` and the
+`ai_inference` provenance label before it reaches a student.
+
 ## Open questions for the backend team
 
 1. **Callback or polling for MVP?** Callback is fewer round trips; polling is
