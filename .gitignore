@@ -8,3 +8,4 @@ __pycache__/
 *.egg-info/
 tests/fixtures/pdfs/
 ai-service/tests/fixtures/pptx/
+ai-service/tests/fixtures/docx/

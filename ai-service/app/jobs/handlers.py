@@ -32,6 +32,8 @@ NON_RETRYABLE_EXTRACTION_CODES = frozenset(
         "empty_pptx",
         "corrupt_pptx",
         "unreadable_pptx",
+        "corrupt_docx",
+        "unreadable_docx",
         "password_protected_pdf",
         "no_readable_text",
         "unsupported_material_type",

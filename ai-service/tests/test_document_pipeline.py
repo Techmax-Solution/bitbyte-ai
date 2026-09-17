@@ -293,3 +293,104 @@ def test_corrupt_deck_fails_without_retrying(store: InMemoryJobStore) -> None:
     assert finished.state is JobState.FAILED
     assert finished.error.code in {"corrupt_pptx", "unreadable_pptx"}
     assert finished.attempts == 1
+
+
+# --- docx through the pipeline -------------------------------------------------
+
+DOCS = Path(__file__).parent / "fixtures" / "docx"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def ensure_docx_fixtures() -> None:
+    if not (DOCS / "lecture_notes.docx").exists():
+        from tests.fixtures.make_docx import main
+
+        main()
+
+
+def test_docx_chunks_cite_their_heading_path() -> None:
+    """A Word citation resolves by heading, since the file has no pages."""
+    chunks, _ = process_material(
+        data=(DOCS / "lecture_notes.docx").read_bytes(),
+        material_type=MaterialType.DOCX,
+        course_uuid=uuid4(),
+        material_uuid=uuid4(),
+    )
+
+    inner = next(c for c in chunks if c.source.section.endswith("Inner Joins"))
+    assert inner.source.material_type is MaterialType.DOCX
+    assert "excluded entirely" in inner.text
+    assert inner.source.page_or_slide >= 1
+
+
+def test_docx_runs_through_the_job_queue(store: InMemoryJobStore) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="docx",
+        file_path=str(DOCS / "lecture_notes.docx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=1)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.SUCCEEDED
+    assert finished.result["chunk_count"] == 4
+
+
+def test_docx_empty_section_returns_partial(store: InMemoryJobStore) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="docx",
+        file_path=str(DOCS / "empty_section.docx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=1)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.PARTIAL
+    assert finished.result["unreadable_pages"] == [2]
+
+
+def test_corrupt_docx_fails_without_retrying(store: InMemoryJobStore) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="docx",
+        file_path=str(DOCS / "corrupt.docx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=5)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.FAILED
+    assert finished.error.code in {"corrupt_docx", "unreadable_docx"}
+    assert finished.attempts == 1
+
+
+# --- all three formats agree on the contract -----------------------------------
+
+
+def test_every_format_produces_citable_chunks() -> None:
+    """The point of the shared contract: one downstream code path for all three."""
+    cases = [
+        (PDFS / "lecture_05_sql_joins.pdf", MaterialType.PDF),
+        (DECKS / "week_05_slides.pptx", MaterialType.PPTX),
+        (DOCS / "lecture_notes.docx", MaterialType.DOCX),
+    ]
+
+    for path, material_type in cases:
+        chunks, result = process_material(
+            data=path.read_bytes(),
+            material_type=material_type,
+            course_uuid=uuid4(),
+            material_uuid=uuid4(),
+        )
+
+        assert chunks, f"{material_type.value} produced no chunks"
+        assert all(c.source.page_or_slide >= 1 for c in chunks)
+        assert all(c.content_hash for c in chunks)
+        assert all(0.0 <= c.extraction_confidence <= 1.0 for c in chunks)
+        assert all(c.source.label() for c in chunks)
+        assert result.state.value in {"ready", "partial"}

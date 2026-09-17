@@ -123,6 +123,13 @@ every trust state in the product, and it cannot be retrofitted.
 
 `page_or_slide` is **1-indexed**, matching what the student sees.
 
+For **DOCX there are no pages**: a Word file is a continuous flow, and the page
+numbers a reader sees are computed by Word at render time from fonts, margins
+and paper size. They are not in the file. So `page_or_slide` holds a sequential
+section number and `section` holds the heading path ("Joins > Inner Joins").
+Laravel should render the heading, not the number. The heading is also more
+stable than a page number, because reformatting does not move it.
+
 `provenance_type` is one of `lecturer_source`, `student_source`,
 `supplementary`, `ai_inference`, `insufficient_evidence` (PRD 18).
 
