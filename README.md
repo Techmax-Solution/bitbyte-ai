@@ -39,6 +39,21 @@ docker compose up -d                                    # postgres + redis
 Health check: <http://127.0.0.1:8000/health>
 API docs: <http://127.0.0.1:8000/docs>
 
+## Try it on a real file
+
+Extraction runs standalone - no Laravel, no Redis, no job queue:
+
+```bash
+cd ai-service
+./.venv/Scripts/python.exe extract.py "C:/path/to/your/lecture.pdf"
+./.venv/Scripts/python.exe extract.py "C:/path/to/slides.pptx" --full
+./.venv/Scripts/python.exe extract.py "C:/path/to/notes.docx" --page 4
+./.venv/Scripts/python.exe extract.py "C:/folder/of/materials" --summary
+```
+
+Confidence is colour-coded: green means the text may back a graded question,
+red means it may not. `gaps:` names the pages that could not be read.
+
 ## Layout
 
 ```
