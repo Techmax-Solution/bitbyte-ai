@@ -101,6 +101,7 @@ class ReviewFlag(str, Enum):
     UNCERTAIN_MODULE = "uncertain_module"
     DEPENDENCY_UNCERTAIN = "dependency_uncertain"
     SPARSE_EVIDENCE = "sparse_evidence"
+    OUT_OF_SYLLABUS = "out_of_syllabus"
     UNREADABLE_SOURCE_DEPENDENCY = "unreadable_source_dependency"
     DEPENDENCY_CYCLE = "dependency_cycle"
 
