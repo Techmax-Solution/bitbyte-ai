@@ -71,8 +71,61 @@ def file_hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def get_extractor(material_type: MaterialType):
-    """Return the extractor for a material type, or None if unsupported."""
+def detect_format(data: bytes) -> MaterialType | None:
+    """The file's real format, read from its bytes rather than its label.
+
+    Necessary because `MaterialType` conflates *format* with *role*: a course
+    outline may arrive as a PDF, a Word document or a slide deck. Selecting an
+    extractor from the declared type alone sent every non-PDF syllabus to the
+    PDF extractor, which failed with `corrupt_pdf` - an error that tells the
+    student nothing about what actually went wrong.
+
+    Returns None when the format is unrecognised, so the caller can fall back to
+    what was declared rather than guessing.
+    """
+    if data.startswith(b"%PDF"):
+        return MaterialType.PDF
+
+    # PPTX and DOCX are both ZIP containers; the parts inside say which.
+    if data.startswith(b"PK\x03\x04"):
+        import zipfile
+        from io import BytesIO
+
+        try:
+            with zipfile.ZipFile(BytesIO(data)) as archive:
+                names = archive.namelist()
+        except Exception:  # noqa: BLE001 - a damaged archive is not a format
+            return None
+        if any(name.startswith("ppt/") for name in names):
+            return MaterialType.PPTX
+        if any(name.startswith("word/") for name in names):
+            return MaterialType.DOCX
+        return None
+
+    # Anything Pillow recognises is an image.
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)):
+            return MaterialType.IMAGE
+    except Exception:  # noqa: BLE001 - not an image, or Pillow unavailable
+        return None
+
+
+def get_extractor(material_type: MaterialType, data: bytes | None = None):
+    """Return the extractor for a material, or None if unsupported.
+
+    When the bytes are available the real format decides, because that is what
+    the extractor actually has to parse. The declared type only carries the
+    material's role and must not pick the parser.
+    """
+    if data:
+        detected = detect_format(data)
+        if detected is not None:
+            material_type = detected
+
     for extractor in _EXTRACTORS:
         if extractor.supports(material_type):
             return extractor
@@ -87,9 +140,23 @@ def _leaf_heading(heading_path: str | None) -> str | None:
 
 
 def to_source_units(
-    result: ExtractionResult, course_uuid: UUID, material_uuid: UUID
+    result: ExtractionResult,
+    course_uuid: UUID,
+    material_uuid: UUID,
+    material_type: MaterialType | None = None,
 ) -> list[SourceUnit]:
-    """Convert extracted units into traceable source units."""
+    """Convert extracted units into traceable source units.
+
+    `material_type` is the type the caller declared, and it wins over the one
+    the extractor reports. `MaterialType` carries two different things: a
+    *format* (pdf, pptx, docx, image) and a *role* (course_outline,
+    past_questions). An extractor only knows the format it just parsed, so a
+    syllabus uploaded as a PDF would come back labelled `pdf` and lose the role
+    entirely - and with it any way to tell a syllabus from a lecture.
+    """
+    declared = material_type or result.material_type
+    # Locators still follow the format, since that is what determines whether
+    # content is addressed by page, slide or section.
     locator_type = _LOCATORS.get(result.material_type, LocatorType.PAGE)
     units: list[SourceUnit] = []
 
@@ -101,7 +168,7 @@ def to_source_units(
             SourceUnit(
                 material_uuid=material_uuid,
                 course_uuid=course_uuid,
-                material_type=result.material_type,
+                material_type=declared,
                 locator_type=locator_type,
                 # A DOCX section ordinal is not a page a reader can turn to, so
                 # it is not offered as a locator value.
@@ -162,7 +229,7 @@ def _assemble(
 ) -> tuple[list[SourceUnit], ProcessedDocument]:
     """Build source units and the document summary from an extraction result."""
     started = started or utc_now()
-    units = to_source_units(result, course_uuid, material_uuid)
+    units = to_source_units(result, course_uuid, material_uuid, material_type)
     reliable = sum(1 for unit in units if unit.is_reliable)
 
     document = ProcessedDocument(
@@ -231,7 +298,7 @@ def process_and_describe(
     The extraction result carries the per-gap reasons that summarise() renders,
     which the document-level summary deliberately does not duplicate.
     """
-    extractor = get_extractor(material_type)
+    extractor = get_extractor(material_type, data)
     if extractor is None:
         raise ExtractionError(
             code="unsupported_file_type",

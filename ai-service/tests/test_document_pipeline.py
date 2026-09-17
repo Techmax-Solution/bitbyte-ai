@@ -352,3 +352,104 @@ def test_every_format_produces_traceable_source_units() -> None:
             ProcessingState.READY,
             ProcessingState.PARTIAL,
         }
+
+
+# --- declared role survives extraction ------------------------------------------
+
+
+def test_the_declared_material_role_survives_extraction() -> None:
+    """A syllabus uploaded as a PDF must stay a syllabus.
+
+    Every extractor reports the format it just parsed, so a course outline came
+    back labelled `pdf` and the role was lost. Scope evidence then became
+    indistinguishable from teaching material, which collapses the distinction
+    the course map is built on.
+    """
+    units, document = process_material(
+        data=(PDFS / "arithmetic_heading.pdf").read_bytes(),
+        material_type=MaterialType.COURSE_OUTLINE,
+        course_uuid=uuid4(),
+        material_uuid=uuid4(),
+    )
+
+    assert document.material_type is MaterialType.COURSE_OUTLINE
+    assert all(u.material_type is MaterialType.COURSE_OUTLINE for u in units)
+
+
+def test_past_questions_keep_their_role_too() -> None:
+    units, _ = process_material(
+        data=(PDFS / "arithmetic_heading.pdf").read_bytes(),
+        material_type=MaterialType.PAST_QUESTIONS,
+        course_uuid=uuid4(),
+        material_uuid=uuid4(),
+    )
+
+    assert all(u.material_type is MaterialType.PAST_QUESTIONS for u in units)
+
+
+def test_locators_still_follow_the_file_format_not_the_role() -> None:
+    """Role and format are different things; only format decides addressing.
+
+    A deck uploaded as a syllabus is still addressed by slide, because that is
+    what a reader can actually turn to.
+    """
+    units, _ = process(DECKS / "week_05_slides.pptx", MaterialType.PPTX)
+    outline_units, _ = process_material(
+        data=(DECKS / "week_05_slides.pptx").read_bytes(),
+        material_type=MaterialType.COURSE_OUTLINE,
+        course_uuid=uuid4(),
+        material_uuid=uuid4(),
+    )
+
+    assert units[0].locator_type is LocatorType.SLIDE
+    assert outline_units[0].locator_type is LocatorType.SLIDE
+    assert outline_units[0].material_type is MaterialType.COURSE_OUTLINE
+
+
+def test_a_syllabus_is_readable_in_any_format() -> None:
+    """Lecturers publish outlines as Word files and decks, not only PDFs.
+
+    Extractor choice used to follow the declared type, so every non-PDF
+    syllabus was handed to the PDF extractor and died with `corrupt_pdf`. The
+    outline is the scope anchor for the whole course map, so losing it loses
+    the distinction between what a course covers and what it teaches.
+    """
+    cases = [
+        PDFS / "arithmetic_heading.pdf",
+        DOCS / "lecture_notes.docx",
+        DECKS / "week_05_slides.pptx",
+    ]
+
+    for path in cases:
+        units, document = process_material(
+            data=path.read_bytes(),
+            material_type=MaterialType.COURSE_OUTLINE,
+            course_uuid=uuid4(),
+            material_uuid=uuid4(),
+        )
+
+        assert units, f"{path.name} produced no units"
+        assert document.material_type is MaterialType.COURSE_OUTLINE
+        assert all(u.material_type is MaterialType.COURSE_OUTLINE for u in units)
+
+
+def test_the_format_is_read_from_the_bytes() -> None:
+    """The declared type carries the role; only the bytes carry the format."""
+    from app.documents.pipeline import detect_format
+
+    assert detect_format((PDFS / "arithmetic_heading.pdf").read_bytes()) is (
+        MaterialType.PDF
+    )
+    assert detect_format((DOCS / "lecture_notes.docx").read_bytes()) is (
+        MaterialType.DOCX
+    )
+    assert detect_format((DECKS / "week_05_slides.pptx").read_bytes()) is (
+        MaterialType.PPTX
+    )
+
+
+def test_an_unrecognised_format_falls_back_to_what_was_declared() -> None:
+    """Guessing wrongly is worse than deferring to the caller."""
+    from app.documents.pipeline import detect_format
+
+    assert detect_format(b"not a document of any kind") is None
