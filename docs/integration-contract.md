@@ -132,6 +132,26 @@ reliable evidence in your course materials" is correct behavior, not a failure.
 `extraction_confidence` below the configured threshold (default 0.75) means the
 chunk must not back scored assessment until confirmed (PRD 18).
 
+## Upload limits
+
+Enforced by the AI service, but Laravel should validate before upload where
+possible so the student is told early (PRD 21).
+
+| Limit | Default | Error code |
+| --- | --- | --- |
+| File size | 50 MB | `file_too_large` |
+| Pages / slides | 300 | `document_too_long` |
+| Large-document warning | 150 pages | none - `is_large_document: true` in the result |
+
+The page limit exists to protect the course map more than the server. A textbook
+uploaded as course material swamps the lecturer's own slides in retrieval, and
+would have map generation proposing hundreds of topics for a twelve-topic
+course. The refusal explains the limit and suggests uploading the chapters the
+course actually covers, rather than simply rejecting the file.
+
+`is_large_document` is a warning, not an error: the file is processed normally
+and Laravel may surface a prompt.
+
 ## Error handling
 
 Errors are user-safe by construction. `code` is stable and displayable; `detail`

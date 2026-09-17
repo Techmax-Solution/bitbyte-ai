@@ -211,3 +211,59 @@ def test_broken_text_stays_below_the_assessment_threshold() -> None:
     broken = "A n i n n e r j o i n r e t u r n s o n l y r o w s t h a t"
 
     assert score_confidence(broken) < 0.75
+
+
+# --- upload limits -------------------------------------------------------------
+
+
+def test_document_past_the_page_limit_is_refused(extractor: PdfExtractor) -> None:
+    """The textbook case.
+
+    A 900-page textbook uploaded as course material swamps the lecturer's own
+    slides in retrieval and would have course-map generation proposing hundreds
+    of topics for a twelve-topic course.
+    """
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("textbook_301_pages.pdf"))
+
+    assert exc.value.code == "document_too_long"
+
+
+def test_page_limit_error_suggests_splitting(extractor: PdfExtractor) -> None:
+    """PRD 21 requires explaining the limit, not just refusing."""
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("textbook_301_pages.pdf"))
+
+    assert "301" in exc.value.detail
+    assert "chapters" in exc.value.detail
+
+
+def test_page_limit_is_checked_before_reading_text(extractor: PdfExtractor) -> None:
+    """Rejection must be cheap: no parsing every page first."""
+    import time
+
+    start = time.perf_counter()
+    with pytest.raises(ExtractionError):
+        extractor.extract(load("textbook_301_pages.pdf"))
+    elapsed = time.perf_counter() - start
+
+    assert elapsed < 1.0
+
+
+def test_oversized_file_is_refused(extractor: PdfExtractor, monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("MAX_FILE_BYTES", "1024")
+    try:
+        with pytest.raises(ExtractionError) as exc:
+            extractor.extract(load("lecture_05_sql_joins.pdf"))
+        assert exc.value.code == "file_too_large"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_normal_document_is_not_flagged_as_large(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+
+    assert result.is_large is False

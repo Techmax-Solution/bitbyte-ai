@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     job_max_attempts: int = 3
     job_visibility_timeout_seconds: int = 900
 
+    # Upload limits. These exist to protect the course map more than the
+    # server: a textbook uploaded as course material swamps the lecturer's
+    # own slides in retrieval and would have Phase 3 proposing 200 topics for
+    # a 12-topic course. The PRD requires that an over-limit file explain the
+    # limit and suggest splitting rather than simply refusing (PRD 21).
+    max_file_bytes: int = 50 * 1024 * 1024
+    max_pages: int = 300
+    large_document_warning_pages: int = 150
+
 
 @lru_cache
 def get_settings() -> Settings:

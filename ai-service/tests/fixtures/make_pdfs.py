@@ -149,6 +149,23 @@ def make_hyphenated() -> None:
     (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
 
 
+def make_textbook() -> None:
+    """A document past the page limit: the textbook case.
+
+    Kept deliberately sparse so the file stays small; what is being tested is
+    the page count, not the content.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+    for page in range(1, 302):
+        pdf.setFont("Helvetica", 11)
+        pdf.drawString(72, height - 96, f"Textbook page {page} of 301.")
+        pdf.showPage()
+    pdf.save()
+    (FIXTURES / "textbook_301_pages.pdf").write_bytes(buffer.getvalue())
+
+
 def main() -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     make_lecture()
@@ -157,6 +174,7 @@ def main() -> None:
     make_encrypted()
     make_corrupt()
     make_hyphenated()
+    make_textbook()
     for path in sorted(FIXTURES.glob("*.pdf")):
         print(f"{path.name:32} {path.stat().st_size:>7} bytes")
 

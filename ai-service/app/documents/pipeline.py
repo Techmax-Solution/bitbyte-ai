@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from app.core.enums import MaterialType, ProcessingState, ProvenanceType
+from app.core.enums import MaterialType, ProvenanceType
 from app.core.schemas import Chunk, SourceRef
 from app.extraction.base import ExtractionResult
 from app.extraction.pdf import PdfExtractor
@@ -126,4 +126,5 @@ def summarise(result: ExtractionResult, chunks: list[Chunk]) -> dict:
         "chunk_count": len(chunks),
         "assessment_safe_chunks": sum(1 for c in chunks if c.is_assessment_safe()),
         "mean_extraction_confidence": round(result.mean_confidence, 3),
+        "is_large_document": result.is_large,
     }

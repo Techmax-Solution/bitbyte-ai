@@ -18,6 +18,7 @@ import structlog
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from app.core.config import get_settings
 from app.core.enums import MaterialType, ProcessingState
 from app.extraction.base import (
     ExtractedUnit,
@@ -175,6 +176,7 @@ class PdfExtractor:
             units=units,
             total_pages=total,
             unreadable_pages=unreadable,
+            is_large=total > get_settings().large_document_warning_pages,
         )
 
         if result.state is ProcessingState.FAILED:
@@ -195,8 +197,19 @@ class PdfExtractor:
 
     def _open(self, data: bytes) -> PdfReader:
         """Open the document, converting library errors into stable codes."""
+        settings = get_settings()
+
         if not data:
             raise ExtractionError(code="empty_file", detail="Zero bytes received")
+
+        if len(data) > settings.max_file_bytes:
+            raise ExtractionError(
+                code="file_too_large",
+                detail=(
+                    f"{len(data) // (1024 * 1024)}MB exceeds the "
+                    f"{settings.max_file_bytes // (1024 * 1024)}MB limit"
+                ),
+            )
 
         try:
             reader = PdfReader(io.BytesIO(data))
@@ -222,7 +235,19 @@ class PdfExtractor:
                     code="password_protected_pdf", detail=type(exc).__name__
                 ) from exc
 
-        if len(reader.pages) == 0:
+        page_count = len(reader.pages)
+        if page_count == 0:
             raise ExtractionError(code="empty_pdf", detail="Document has no pages")
+
+        # Checked before any text is read, so a 900-page textbook is rejected in
+        # milliseconds rather than after parsing every page.
+        if page_count > settings.max_pages:
+            raise ExtractionError(
+                code="document_too_long",
+                detail=(
+                    f"{page_count} pages exceeds the {settings.max_pages}-page "
+                    "limit; upload the chapters this course covers"
+                ),
+            )
 
         return reader

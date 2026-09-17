@@ -9,9 +9,9 @@ from app.core.enums import JobState, JobType
 from app.core.schemas import JobStatus
 from app.jobs.store import InMemoryJobStore
 from app.jobs.worker import (
+    _HANDLERS,
     HandlerResult,
     JobFailure,
-    _HANDLERS,
     process_job,
     register_handler,
     run_worker,

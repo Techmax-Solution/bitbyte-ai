@@ -5,9 +5,8 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.core.enums import MaterialType, ProvenanceType
+from app.core.enums import ConfidenceBand, MaterialType, ProvenanceType
 from app.core.schemas import Chunk, Evidence, SourceRef
-from app.core.enums import ConfidenceBand
 
 
 def _source(material_type: MaterialType = MaterialType.PDF, page: int = 6) -> SourceRef:

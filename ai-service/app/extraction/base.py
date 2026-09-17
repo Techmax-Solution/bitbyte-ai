@@ -67,6 +67,9 @@ class ExtractionResult:
     units: list[ExtractedUnit]
     total_pages: int
     unreadable_pages: list[int] = field(default_factory=list)
+    # Within the hard limit but large enough that it may be a textbook rather
+    # than course material. Laravel can warn the student; it is not an error.
+    is_large: bool = False
 
     @property
     def state(self) -> ProcessingState:
