@@ -347,3 +347,65 @@ def test_document_without_a_header_is_unaffected(extractor: PdfExtractor) -> Non
 
     assert sections[6] == "Inner Join"
     assert sections[7] == "Left Outer Join"
+
+
+# --- blank versus scanned ------------------------------------------------------
+
+
+def test_blank_document_is_distinguished_from_a_scan(
+    extractor: PdfExtractor,
+) -> None:
+    """Found on a real file from a failed "Print to PDF" export.
+
+    Both cases yield no text, but the advice differs: a scan needs OCR or a
+    digital copy, while a blank file needs re-exporting. Reporting them the same
+    way sends the student after the wrong fix.
+    """
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("blank_pages.pdf"))
+
+    assert exc.value.code == "blank_document"
+    assert "export" in exc.value.detail
+
+
+def test_scanned_document_still_reports_no_readable_text(
+    extractor: PdfExtractor,
+) -> None:
+    with pytest.raises(ExtractionError) as exc:
+        extractor.extract(load("image_only.pdf"))
+
+    assert exc.value.code == "no_readable_text"
+    assert "scanned" in exc.value.detail
+
+
+def test_vector_outlined_text_is_diagnosed_distinctly(
+    extractor: PdfExtractor,
+) -> None:
+    """Found on a real file produced by Windows "Print to PDF".
+
+    A human sees words, but every character was converted to line and curve
+    commands, so the file contains no characters at all. Reporting it as a scan
+    would send the student looking for OCR when the fix is to export the file
+    properly from the original document.
+    """
+    from pypdf import PdfReader
+
+    from app.extraction.pdf import _page_render_kind
+
+    scan = PdfReader(str(PDFS / "image_only.pdf")).pages[0]
+    blank = PdfReader(str(PDFS / "blank_pages.pdf")).pages[0]
+
+    assert _page_render_kind(scan) == "image"
+    assert _page_render_kind(blank) == "blank"
+
+
+def test_render_kind_probe_never_raises(extractor: PdfExtractor) -> None:
+    """A diagnostic must not be able to fail extraction."""
+    from app.extraction.pdf import _page_render_kind
+
+    class Hostile:
+        def get(self, _key):
+            raise RuntimeError("malformed page")
+
+    # Falls back to the least damaging assumption rather than propagating.
+    assert _page_render_kind(Hostile()) == "image"

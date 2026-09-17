@@ -149,6 +149,20 @@ def make_hyphenated() -> None:
     (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
 
 
+def make_blank_pages() -> None:
+    """Pages with nothing on them at all: no text, no images, no drawing ops.
+
+    A failed "Print to PDF" produces exactly this. It differs from a scan, which
+    has images and could be OCRed, so the two must not share an error message.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    for _ in range(3):
+        pdf.showPage()
+    pdf.save()
+    (FIXTURES / "blank_pages.pdf").write_bytes(buffer.getvalue())
+
+
 def make_running_header() -> None:
     """A professionally formatted PDF with a running header on every page.
 
@@ -232,6 +246,7 @@ def main() -> None:
     make_encrypted()
     make_corrupt()
     make_hyphenated()
+    make_blank_pages()
     make_running_header()
     make_unicode()
     make_textbook()

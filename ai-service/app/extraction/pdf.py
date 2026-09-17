@@ -196,6 +196,64 @@ def find_boilerplate(page_texts: list[str]) -> frozenset[str]:
     return frozenset(key for key, count in counts.items() if count >= threshold)
 
 
+# Content-stream operators that draw something. A stream holding only setup
+# operators - a transform, a font selection, an empty text block - renders a
+# blank page, so their presence is not evidence that anything is there.
+_DRAWING_OPERATORS = (
+    b" re",   # rectangle
+    b" l\n",  # line to
+    b" c\n",  # curve
+    b" m\n",  # move + path
+    b"Do",    # draw an XObject (image or form)
+    b"Tj",    # show text
+    b"TJ",    # show text with positioning
+    b"sh",    # shading
+)
+
+
+def _page_render_kind(page) -> str:
+    """How a page renders, when it yields no extractable text.
+
+    Three very different problems look identical from the text layer:
+
+    - "blank": nothing is drawn at all. Usually a broken export. OCR would
+      recover nothing, so the fix is to re-export the file.
+    - "image": the page is a photograph or scan. OCR can recover the text.
+    - "vector_text": the characters were converted to outlines, typically by a
+      virtual printer. A human sees words, but the file contains no characters
+      at all - only line and curve commands. OCR can still read it, because it
+      renders as a picture of text.
+    """
+    try:
+        resources = page.get("/Resources") or {}
+        xobjects = resources.get("/XObject")
+        if xobjects and len(xobjects.get_object()) > 0:
+            return "image"
+
+        contents = page.get("/Contents")
+        if contents is None:
+            return "blank"
+        streams = contents.get_object()
+        if not isinstance(streams, list):
+            streams = [streams]
+
+        data = b"".join(st.get_object().get_data() for st in streams)
+        if not any(op in data for op in _DRAWING_OPERATORS):
+            return "blank"
+
+        # Path-drawing commands with no text operators anywhere: the glyphs were
+        # converted to outlines rather than kept as characters.
+        has_paths = b" l\n" in data or b" c\n" in data
+        has_text_ops = b"Tj" in data or b"TJ" in data
+        if has_paths and not has_text_ops:
+            return "vector_text"
+        return "image"
+    except Exception:  # noqa: BLE001 - a probe must never fail extraction
+        # Assume something is there: a wrong guess costs only a vaguer message,
+        # whereas guessing "blank" could hide a real page.
+        return "image"
+
+
 class PdfExtractor:
     """Extracts text from PDFs one page at a time."""
 
@@ -214,6 +272,7 @@ class PdfExtractor:
         units: list[ExtractedUnit] = []
         unreadable: list[int] = []
         reasons: dict[int, str] = {}
+        render_kinds: list[str] = []
 
         # First pass: read every page. Headings are assigned afterwards, because
         # recognising a running header needs the whole document - a line is only
@@ -230,14 +289,20 @@ class PdfExtractor:
 
             text = _normalise(raw)
             if len(text) < MIN_USABLE_CHARS:
+                kind = _page_render_kind(page)
+                render_kinds.append(kind)
                 # Almost certainly a scanned or image-only page. Recorded as a
                 # gap rather than dropped silently.
                 unreadable.append(index)
-                reasons[index] = (
-                    "no text layer, likely a scan or image"
-                    if not text
-                    else "too little text to be usable"
-                )
+                reasons[index] = {
+                    "blank": "the page is blank",
+                    "vector_text": (
+                        "the text was saved as shapes rather than characters"
+                    ),
+                    "image": "no text layer, likely a scan or image",
+                }.get(kind, "no readable text")
+                if text:
+                    reasons[index] = "too little text to be usable"
                 continue
 
             pages.append((index, text))
@@ -266,10 +331,40 @@ class PdfExtractor:
         )
 
         if result.state is ProcessingState.FAILED:
-            # Nothing readable anywhere: almost always a scan-only document.
+            dominant = (
+                max(set(render_kinds), key=render_kinds.count)
+                if render_kinds
+                else "image"
+            )
+            if dominant == "vector_text":
+                # A virtual printer converted every character into line and
+                # curve commands. A human sees words; the file contains no
+                # characters at all. OCR can read it, plain extraction cannot.
+                raise ExtractionError(
+                    code="text_saved_as_shapes",
+                    detail=(
+                        f"All {total} page(s) contain text saved as shapes "
+                        "rather than characters, which usually means the file "
+                        "was made with Print to PDF. Export it directly from "
+                        "the original document instead."
+                    ),
+                )
+            if dominant == "blank":
+                # Every page is empty: not a scan, so OCR would recover nothing.
+                # Usually a broken export, e.g. a failed "Print to PDF".
+                raise ExtractionError(
+                    code="blank_document",
+                    detail=(
+                        f"All {total} page(s) are blank - the file may have been "
+                        "exported incorrectly. Try saving or exporting it again."
+                    ),
+                )
             raise ExtractionError(
                 code="no_readable_text",
-                detail=f"No extractable text across {total} page(s)",
+                detail=(
+                    f"No extractable text across {total} page(s) - the document "
+                    "appears to be scanned images rather than text."
+                ),
             )
 
         logger.info(

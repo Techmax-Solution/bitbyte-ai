@@ -36,6 +36,8 @@ NON_RETRYABLE_EXTRACTION_CODES = frozenset(
         "unreadable_docx",
         "password_protected_pdf",
         "no_readable_text",
+        "blank_document",
+        "text_saved_as_shapes",
         "unsupported_material_type",
         "file_too_large",
         "document_too_long",
