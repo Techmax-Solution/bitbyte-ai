@@ -205,6 +205,11 @@ class ProposedTopic(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0, default=0.0)
 
     source_refs: list[SourceReference] = Field(default_factory=list)
+    # Stable pointers to the places this topic was found, of the form
+    # material:locator_type:locator. Unlike source unit UUIDs these survive
+    # reprocessing, because they name a place in a document rather than an
+    # object created by one extraction run.
+    evidence_fingerprints: list[str] = Field(default_factory=list)
     learning_objectives: list[LearningObjective] = Field(default_factory=list)
     important_concepts: list[ImportantConcept] = Field(default_factory=list)
     past_question_refs: list[SourceReference] = Field(default_factory=list)
@@ -340,6 +345,7 @@ class ConfirmedTopic(BaseModel):
     sequence: int = 0
     excluded: bool = False
     source_unit_uuids: list[UUID] = Field(default_factory=list)
+    evidence_fingerprints: list[str] = Field(default_factory=list)
     coverage_status: CoverageStatus | None = None
     student_edited: bool = False
 
