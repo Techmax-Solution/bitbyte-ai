@@ -3,10 +3,8 @@
 Turns an uploaded file into chunks that each carry a resolvable citation, and
 reports honestly on what could not be read.
 
-Chunking here is one chunk per page. Phase 2 replaces that with retrieval-sized
-chunking, but the rule it must preserve is already set: a chunk never spans a
-page boundary, because a citation that names two pages cannot be verified by the
-student in one click.
+Pages are split into retrieval-sized chunks, never across a page boundary: a
+citation naming two pages cannot be verified by the student in one click.
 """
 
 from __future__ import annotations
@@ -22,6 +20,7 @@ from app.extraction.base import ExtractionResult
 from app.extraction.docx import DocxExtractor
 from app.extraction.pdf import PdfExtractor
 from app.extraction.pptx import PptxExtractor
+from app.retrieval.chunking import chunk_units
 
 logger = structlog.get_logger(__name__)
 
@@ -64,16 +63,16 @@ def to_chunks(
             source=SourceRef(
                 material_uuid=material_uuid,
                 material_type=result.material_type,
-                page_or_slide=unit.page_or_slide,
-                section=unit.section,
+                page_or_slide=piece.page_or_slide,
+                section=piece.section,
                 provenance_type=provenance_type,
             ),
-            text=unit.text,
-            content_hash=content_hash(unit.text),
-            extraction_confidence=unit.confidence,
-            metadata=dict(unit.metadata),
+            text=piece.text,
+            content_hash=content_hash(piece.text),
+            extraction_confidence=piece.confidence,
+            metadata=dict(piece.metadata),
         )
-        for unit in result.units
+        for piece in chunk_units(result.units)
     ]
 
 
