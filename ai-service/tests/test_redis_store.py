@@ -4,7 +4,7 @@ Skipped automatically when Redis is unreachable, so the suite stays green
 without Docker. Run `docker compose up -d redis` to exercise them.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -46,7 +46,7 @@ def store() -> RedisJobStore:
 
 
 def make_job() -> JobStatus:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return JobStatus(
         job_uuid=uuid4(),
         job_type=JobType.DOCUMENT_PROCESSING,

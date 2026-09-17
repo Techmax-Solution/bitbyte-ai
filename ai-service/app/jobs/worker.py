@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -76,7 +76,7 @@ def get_handler(job_type: JobType) -> Handler | None:
 
 def _touch(job: JobStatus, **updates: object) -> JobStatus:
     return job.model_copy(
-        update={**updates, "updated_at": datetime.now(timezone.utc)}
+        update={**updates, "updated_at": datetime.now(UTC)}
     )
 
 

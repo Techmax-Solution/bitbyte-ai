@@ -216,3 +216,80 @@ def test_missing_payload_fields_are_rejected(store: InMemoryJobStore) -> None:
     finished = store.get(job.job_uuid)
     assert finished.state is JobState.FAILED
     assert finished.error.code == "invalid_payload"
+
+
+# --- pptx through the pipeline -------------------------------------------------
+
+DECKS = Path(__file__).parent / "fixtures" / "pptx"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def ensure_deck_fixtures() -> None:
+    if not (DECKS / "week_05_slides.pptx").exists():
+        from tests.fixtures.make_pptx import main
+
+        main()
+
+
+def test_pptx_chunks_cite_slides(store: InMemoryJobStore) -> None:
+    """A deck chunk must cite a slide, and say "slide" when labelled."""
+    chunks, _ = process_material(
+        data=(DECKS / "week_05_slides.pptx").read_bytes(),
+        material_type=MaterialType.PPTX,
+        course_uuid=uuid4(),
+        material_uuid=uuid4(),
+    )
+
+    slide_four = next(c for c in chunks if c.source.page_or_slide == 4)
+    assert slide_four.source.material_type is MaterialType.PPTX
+    assert "slide 4" in slide_four.source.label()
+    assert "inner join" in slide_four.text.lower()
+
+
+def test_pptx_runs_through_the_job_queue(store: InMemoryJobStore) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="pptx",
+        file_path=str(DECKS / "week_05_slides.pptx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=1)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.SUCCEEDED
+    assert finished.result["chunk_count"] == 6
+    assert finished.result["chunks"][3]["source"]["page_or_slide"] == 4
+
+
+def test_partial_deck_returns_partial_through_the_queue(
+    store: InMemoryJobStore,
+) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="pptx",
+        file_path=str(DECKS / "partial_deck.pptx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=1)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.PARTIAL
+    assert finished.result["unreadable_pages"] == [2, 3]
+
+
+def test_corrupt_deck_fails_without_retrying(store: InMemoryJobStore) -> None:
+    job = make_job(
+        JobType.DOCUMENT_PROCESSING,
+        material_uuid=str(uuid4()),
+        material_type="pptx",
+        file_path=str(DECKS / "corrupt.pptx"),
+    )
+    store.enqueue(job)
+    run_worker(store, max_jobs=5)
+
+    finished = store.get(job.job_uuid)
+    assert finished.state is JobState.FAILED
+    assert finished.error.code in {"corrupt_pptx", "unreadable_pptx"}
+    assert finished.attempts == 1

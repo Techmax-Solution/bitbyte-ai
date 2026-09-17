@@ -4,7 +4,7 @@ This is the whole surface Laravel needs for asynchronous work: submit, poll,
 cancel. Long-running AI work never blocks an HTTP request (PRD 24).
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -32,7 +32,7 @@ async def submit_job(
     202 rather than 201: the job is accepted, not complete. Laravel polls the
     status endpoint or waits for the callback.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     job = JobStatus(
         job_uuid=uuid4(),
         job_type=request.job_type,
@@ -86,7 +86,7 @@ async def cancel_job(
     cancelled = job.model_copy(
         update={
             "state": JobState.CANCELLED,
-            "updated_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(UTC),
         }
     )
     store.save(cancelled)

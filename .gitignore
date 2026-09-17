@@ -7,3 +7,4 @@ __pycache__/
 .mypy_cache/
 *.egg-info/
 tests/fixtures/pdfs/
+ai-service/tests/fixtures/pptx/

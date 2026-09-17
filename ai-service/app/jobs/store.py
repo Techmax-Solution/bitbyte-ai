@@ -8,7 +8,7 @@ swapping them is a configuration change rather than a code change.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -44,7 +44,7 @@ class JobStore(Protocol):
 def _touch(job: JobStatus, **updates: object) -> JobStatus:
     """Return a copy of the job with updates applied and updated_at refreshed."""
     return job.model_copy(
-        update={**updates, "updated_at": datetime.now(timezone.utc)}
+        update={**updates, "updated_at": datetime.now(UTC)}
     )
 
 

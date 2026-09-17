@@ -1,6 +1,6 @@
 """Tests for the job queue, worker dispatch and retry semantics."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -35,7 +35,7 @@ def restore_handlers():
 def make_job(
     job_type: JobType = JobType.DOCUMENT_PROCESSING, **payload
 ) -> JobStatus:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return JobStatus(
         job_uuid=uuid4(),
         job_type=job_type,

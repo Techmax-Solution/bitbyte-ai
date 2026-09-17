@@ -20,10 +20,11 @@ from app.core.enums import MaterialType, ProvenanceType
 from app.core.schemas import Chunk, SourceRef
 from app.extraction.base import ExtractionResult
 from app.extraction.pdf import PdfExtractor
+from app.extraction.pptx import PptxExtractor
 
 logger = structlog.get_logger(__name__)
 
-_EXTRACTORS = (PdfExtractor(),)
+_EXTRACTORS = (PdfExtractor(), PptxExtractor())
 
 
 def content_hash(text: str) -> str:
