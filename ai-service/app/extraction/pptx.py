@@ -47,6 +47,20 @@ _TITLE_PLACEHOLDERS = {
     PP_PLACEHOLDER.VERTICAL_TITLE,
 }
 
+# Placeholders that hold slide furniture rather than content. Their text is the
+# page number or a repeated footer, which would otherwise be extracted as though
+# the lecturer had written it, polluting every chunk and its embedding.
+_FURNITURE_PLACEHOLDERS = {
+    PP_PLACEHOLDER.SLIDE_NUMBER,
+    PP_PLACEHOLDER.FOOTER,
+    PP_PLACEHOLDER.DATE,
+}
+
+# A title line is short and does not read like a sentence. Used only when the
+# deck provides no title placeholder, which is common in designed decks where
+# the title is an ordinary text box.
+MAX_INFERRED_TITLE_CHARS = 70
+
 
 def _is_title(shape) -> bool:
     """Whether a shape is the slide's title placeholder."""
@@ -56,6 +70,36 @@ def _is_title(shape) -> bool:
         return shape.placeholder_format.type in _TITLE_PLACEHOLDERS
     except (AttributeError, ValueError):
         return False
+
+
+def _is_furniture(shape) -> bool:
+    """Whether a shape holds slide furniture rather than authored content."""
+    if not shape.is_placeholder:
+        return False
+    try:
+        return shape.placeholder_format.type in _FURNITURE_PLACEHOLDERS
+    except (AttributeError, ValueError):
+        return False
+
+
+def _infer_title(text: str) -> str | None:
+    """Best-effort title from a slide's own text.
+
+    Designed decks routinely put the title in a plain text box or a picture
+    placeholder rather than a title placeholder, so relying on the placeholder
+    type alone leaves those slides unlabelled. Takes the first line when it is
+    short and does not end like a sentence.
+    """
+    for line in text.split("\n"):
+        candidate = line.strip()
+        if len(candidate) < 3:
+            continue
+        if len(candidate) > MAX_INFERRED_TITLE_CHARS or candidate.endswith(
+            (".", ",", ";", ":")
+        ):
+            return None
+        return candidate
+    return None
 
 
 def _reading_order(shape) -> tuple[int, int]:
@@ -184,6 +228,9 @@ class PptxExtractor:
         body_parts: list[str] = []
 
         for shape in sorted(slide.shapes, key=_reading_order):
+            if _is_furniture(shape):
+                # Slide numbers and footers are not content the lecturer wrote.
+                continue
             text = _clean(_shape_text(shape))
             if not text:
                 continue
@@ -205,13 +252,17 @@ class PptxExtractor:
         if len(text.strip()) < MIN_USABLE_CHARS:
             return None
 
+        # Fall back to inferring the title from the slide's own first line when
+        # the deck used a plain text box instead of a title placeholder.
+        section = title or _infer_title("\n".join(body_parts))
+
         return ExtractedUnit(
             page_or_slide=index,
             text=text,
             # Scored on slide text only: notes are commentary, and letting them
             # prop up a sparse slide would overstate how well it was read.
             confidence=score_confidence("\n".join(filter(None, [title, *body_parts]))),
-            section=title or None,
+            section=section,
             metadata={
                 "has_notes": bool(notes),
                 "char_count": len(text),

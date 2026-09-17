@@ -237,3 +237,31 @@ def test_extractor_supports_only_pptx(extractor: PptxExtractor) -> None:
     assert extractor.supports(MaterialType.PPTX)
     assert not extractor.supports(MaterialType.PDF)
     assert not extractor.supports(MaterialType.DOCX)
+
+
+# --- designed decks ------------------------------------------------------------
+
+
+def test_title_is_inferred_when_there_is_no_title_placeholder(
+    extractor: PptxExtractor,
+) -> None:
+    """Found on a real pitch deck.
+
+    Designed decks routinely put the title in a plain text box, so relying on
+    the placeholder type alone left most slides with no section label at all.
+    """
+    result = extractor.extract(load("designed_deck.pptx"))
+    sections = [u.section for u in result.units]
+
+    assert "OUR MODEL CANVAS" in sections
+    assert "KEY MARKETING CHANNELS" in sections
+    assert None not in sections
+
+
+def test_inferred_title_is_not_a_whole_sentence(extractor: PptxExtractor) -> None:
+    """A paragraph must not become the section label."""
+    from app.extraction.pptx import _infer_title
+
+    assert _infer_title("A short title") == "A short title"
+    assert _infer_title("This line ends like a sentence.") is None
+    assert _infer_title("x" * 120) is None

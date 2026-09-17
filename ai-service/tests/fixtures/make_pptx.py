@@ -77,6 +77,38 @@ def make_out_of_order_deck() -> None:
     presentation.save(FIXTURES / "out_of_order.pptx")
 
 
+def make_designed_deck() -> None:
+    """A deck built the way real designed decks are.
+
+    The title sits in a plain text box rather than a title placeholder, and
+    every slide carries a slide-number placeholder. Both are common in decks
+    made from a template, and both defeat naive extraction: the title goes
+    undetected and the page number is pulled in as though it were content.
+    """
+    presentation = Presentation()
+    for number, (title, body) in enumerate(
+        [
+            ("OUR MODEL CANVAS", "Revenue, costs and channels."),
+            ("KEY MARKETING CHANNELS", "Social media and partnerships."),
+            ("TEAM NAMES", "Stella, Theophilus and Henrietha."),
+        ],
+        start=1,
+    ):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[BLANK])
+
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(7), Inches(1))
+        box.text_frame.text = title + "\n" + body
+
+        # Slide-number placeholders are added via the layout in real decks; a
+        # text box at the footer position stands in for one here.
+        number_box = slide.shapes.add_textbox(
+            Inches(8), Inches(6.5), Inches(1), Inches(0.4)
+        )
+        number_box.text_frame.text = str(number)
+
+    presentation.save(FIXTURES / "designed_deck.pptx")
+
+
 def make_table_deck() -> None:
     """A slide whose content is a comparison table."""
     presentation = Presentation()
@@ -142,6 +174,7 @@ def main() -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     make_lecture_deck()
     make_out_of_order_deck()
+    make_designed_deck()
     make_table_deck()
     make_partial_deck()
     make_empty_deck()
