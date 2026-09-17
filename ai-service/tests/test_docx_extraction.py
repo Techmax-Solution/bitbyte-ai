@@ -190,3 +190,33 @@ def test_extractor_supports_only_docx(extractor: DocxExtractor) -> None:
     assert extractor.supports(MaterialType.DOCX)
     assert not extractor.supports(MaterialType.PDF)
     assert not extractor.supports(MaterialType.PPTX)
+
+
+def test_parent_heading_with_subsections_is_not_a_gap(
+    extractor: DocxExtractor,
+) -> None:
+    """A heading whose content is in its subheadings is structure, not a gap.
+
+    Found on a real dissertation: "METHODOLOGY" going straight to its own
+    subsections was reported as unreadable, telling the student their material
+    had failed to process when every word of it had been read.
+    """
+    result = extractor.extract(load("parent_headings.docx"))
+
+    assert "METHODOLOGY" not in result.unreadable_labels
+    assert any("Data Collection" in (u.section or "") for u in result.units)
+
+
+def test_trailing_empty_heading_is_still_a_gap(extractor: DocxExtractor) -> None:
+    """The other half: a heading with nothing under it anywhere is real."""
+    result = extractor.extract(load("parent_headings.docx"))
+
+    assert result.unreadable_labels == ["APPENDIX"]
+    assert result.state is ProcessingState.PARTIAL
+
+
+def test_gaps_are_named_not_numbered(extractor: DocxExtractor) -> None:
+    """A Word file has no pages, so "section 8" tells the student nothing."""
+    result = extractor.extract(load("empty_section.docx"))
+
+    assert result.unreadable_labels == ["Empty Section"]

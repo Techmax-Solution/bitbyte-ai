@@ -70,6 +70,10 @@ class ExtractionResult:
     # Within the hard limit but large enough that it may be a textbook rather
     # than course material. Laravel can warn the student; it is not an error.
     is_large: bool = False
+    # Human-readable names for the gaps, where numbers alone are unhelpful. A
+    # Word file has no pages, so "METHODOLOGY" tells the student far more than
+    # "section 8" about what did not come through.
+    unreadable_labels: list[str] = field(default_factory=list)
 
     @property
     def state(self) -> ProcessingState:

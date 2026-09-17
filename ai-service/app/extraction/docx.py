@@ -140,6 +140,22 @@ def _split_long(text: str, limit: int) -> list[str]:
     return parts
 
 
+def _has_child_section(sections: list[_Section], position: int) -> bool:
+    """Whether the next section nests underneath this one.
+
+    A heading whose content lives entirely in its subheadings is structure, not
+    a gap. Only the section immediately after can be its child, because sections
+    are emitted in document order.
+    """
+    current = sections[position]
+    if not current.path:
+        return False
+    following = sections[position + 1] if position + 1 < len(sections) else None
+    if following is None:
+        return False
+    return following.path[: len(current.path)] == current.path
+
+
 class DocxExtractor:
     """Extracts text from Word documents, sectioned by heading."""
 
@@ -153,15 +169,21 @@ class DocxExtractor:
 
         units: list[ExtractedUnit] = []
         skipped: list[int] = []
+        empty_headings: list[str] = []
         index = 0
 
-        for section in sections:
+        for position, section in enumerate(sections):
             text = section.text
             if len(text) < MIN_USABLE_CHARS:
-                # An empty section under a heading is a real gap: the heading
-                # promises content the document does not deliver.
-                index += 1
-                skipped.append(index)
+                # A heading with no prose of its own is only a gap when nothing
+                # sits beneath it either. "METHODOLOGY" followed immediately by
+                # its own subheadings is ordinary document structure, not
+                # missing content, and reporting it as unreadable would tell the
+                # student their material failed to process when it did not.
+                if not _has_child_section(sections, position):
+                    index += 1
+                    skipped.append(index)
+                    empty_headings.append(section.label or f"section {index}")
                 continue
 
             for part in _split_long(text, MAX_SECTION_CHARS):
@@ -185,6 +207,7 @@ class DocxExtractor:
             total_pages=index,
             unreadable_pages=skipped,
             is_large=index > get_settings().large_document_warning_pages,
+            unreadable_labels=empty_headings,
         )
 
         if result.state is ProcessingState.FAILED:

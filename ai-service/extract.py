@@ -102,12 +102,10 @@ def run_one(path: Path, args: argparse.Namespace) -> bool:
     )
 
     if summary["unreadable_pages"]:
-        print(
-            colour(
-                f"  gaps: {noun}s {summary['unreadable_pages']} could not be read",
-                YELLOW,
-            )
-        )
+        # Name the gaps where a number means nothing to the reader.
+        labels = summary.get("unreadable_labels") or []
+        detail = ", ".join(labels) if labels else str(summary["unreadable_pages"])
+        print(colour(f"  gaps: {detail} had no readable content", YELLOW))
     if summary["is_large_document"]:
         print(colour("  note: large document; may be a textbook", YELLOW))
 

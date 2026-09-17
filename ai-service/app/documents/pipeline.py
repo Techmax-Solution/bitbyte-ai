@@ -129,4 +129,6 @@ def summarise(result: ExtractionResult, chunks: list[Chunk]) -> dict:
         "assessment_safe_chunks": sum(1 for c in chunks if c.is_assessment_safe()),
         "mean_extraction_confidence": round(result.mean_confidence, 3),
         "is_large_document": result.is_large,
+        # Named gaps where a number is meaningless, e.g. a Word heading.
+        "unreadable_labels": result.unreadable_labels,
     }

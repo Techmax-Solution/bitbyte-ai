@@ -96,6 +96,27 @@ def make_empty_section() -> None:
     document.save(FIXTURES / "empty_section.docx")
 
 
+def make_parent_headings() -> None:
+    """A heading whose content lives entirely in its subheadings.
+
+    Standard academic structure: METHODOLOGY goes straight to its subsections.
+    That is not missing content and must not be reported as a gap. The trailing
+    heading with nothing under it anywhere is a real gap and must be.
+    """
+    document = Document()
+    document.add_heading("METHODOLOGY", level=1)
+    document.add_heading("Data Collection", level=2)
+    document.add_paragraph(
+        "Reviews were scraped from vendor APIs over a two-week window."
+    )
+    document.add_heading("Data Preprocessing", level=2)
+    document.add_paragraph(
+        "Text was lowercased, tokenised and stripped of stop words."
+    )
+    document.add_heading("APPENDIX", level=1)
+    document.save(FIXTURES / "parent_headings.docx")
+
+
 def make_long_section() -> None:
     """One section past the split threshold."""
     document = Document()
@@ -124,6 +145,7 @@ def main() -> None:
     make_nested_headings()
     make_no_headings()
     make_empty_section()
+    make_parent_headings()
     make_long_section()
     make_blank()
     make_corrupt()
