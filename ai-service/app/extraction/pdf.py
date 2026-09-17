@@ -38,6 +38,17 @@ MIN_USABLE_CHARS = 20
 # extraction noise from a scan than real prose.
 MIN_ALPHA_RATIO = 0.55
 
+# How many lines from the top of a page to consider when looking for a
+# heading: deep enough to clear a running header and a section label,
+# shallow enough not to pull a phrase out of the body text.
+MAX_HEADING_SCAN_LINES = 6
+
+# Share of pages a line must appear on to count as running boilerplate.
+REPEAT_RATIO = 0.6
+
+# Below this page count, repetition is not evidence of a header.
+MIN_PAGES_FOR_REPEAT_DETECTION = 3
+
 _WHITESPACE = re.compile(r"[ \t ]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
 # Common ligatures that PDF text layers emit as single codepoints.
@@ -54,10 +65,16 @@ _INVISIBLE = re.compile("[​‌‍﻿­]")
 def _normalise(raw: str) -> str:
     """Tidy extracted text without changing what it says.
 
-    PDF text layers carry hyphenation at line breaks, ligature codepoints and
+    PDF text layers carry hyphenation at line breaks, ligature codepoints,
     invisible characters and ragged whitespace. Left alone these corrupt both
-    search and citations: a
-    reader searching for "classification" would miss "classi-\\nfication".
+    search and citations: a reader searching for "classification" would miss
+    "classi-\\nfication".
+
+    Unicode form is normalised to NFKC so text that looks identical also hashes
+    identically. Word and PDF exporters disagree about whether an accented
+    letter is one codepoint or a letter plus a combining mark, and without this
+    the same paragraph uploaded twice produces two different content hashes, so
+    duplicate detection silently fails.
     """
     text = unicodedata.normalize("NFKC", raw)
     for ligature, replacement in _LIGATURES.items():
@@ -120,21 +137,63 @@ def score_confidence(text: str) -> float:
     return round(min(1.0, max(0.0, confidence)), 3)
 
 
-def _detect_heading(text: str) -> str | None:
+def _detect_heading(
+    text: str, boilerplate: frozenset[str] | None = None
+) -> str | None:
     """Best-effort section label for a page.
 
-    Uses the first non-trivial line when it looks like a heading: short, and not
-    ending in sentence punctuation. Wrong sometimes, which is why it is metadata
-    rather than something the citation depends on.
+    Takes the first short line that is not running boilerplate and does not read
+    like prose. Wrong sometimes, which is why it is metadata rather than
+    something the citation depends on.
+
+    `boilerplate` holds lines that repeat across the document. Skipping them is
+    what stops a professionally formatted PDF reporting its running header as
+    the title of every page.
     """
-    for line in text.split("\n"):
+    boilerplate = boilerplate or frozenset()
+
+    for line in text.split("\n")[:MAX_HEADING_SCAN_LINES]:
         candidate = line.strip()
         if len(candidate) < 3:
             continue
-        if len(candidate) <= 80 and not candidate.endswith((".", ",", ";", ":")):
-            return candidate
-        return None
+        if _repeat_key(candidate) in boilerplate:
+            continue
+        if len(candidate) > 80 or candidate.endswith((".", ",", ";", ":")):
+            # Prose has started, so this page carries no heading.
+            return None
+        return candidate
     return None
+
+
+def _repeat_key(line: str) -> str:
+    """Key for spotting a line that repeats across pages.
+
+    Digits are stripped so "... | Product Vision 2" and "... 3" compare equal,
+    since a running header usually differs only by its page number.
+    """
+    return re.sub(r"\d+", "", line).strip().lower()
+
+
+def find_boilerplate(page_texts: list[str]) -> frozenset[str]:
+    """Lines near the top of most pages: running headers and footers.
+
+    Derived from the document itself rather than matched against known
+    templates, so it works on any layout without assuming anything about it.
+    """
+    if len(page_texts) < MIN_PAGES_FOR_REPEAT_DETECTION:
+        return frozenset()
+
+    counts: dict[str, int] = {}
+    for text in page_texts:
+        seen = set()
+        for line in text.split("\n")[:MAX_HEADING_SCAN_LINES]:
+            key = _repeat_key(line)
+            if len(key) >= 3 and key not in seen:
+                seen.add(key)
+                counts[key] = counts.get(key, 0) + 1
+
+    threshold = max(2, int(len(page_texts) * REPEAT_RATIO))
+    return frozenset(key for key, count in counts.items() if count >= threshold)
 
 
 class PdfExtractor:
@@ -155,6 +214,10 @@ class PdfExtractor:
         units: list[ExtractedUnit] = []
         unreadable: list[int] = []
 
+        # First pass: read every page. Headings are assigned afterwards, because
+        # recognising a running header needs the whole document - a line is only
+        # boilerplate if it repeats, which cannot be known from one page.
+        pages: list[tuple[int, str]] = []
         for index, page in enumerate(reader.pages, start=1):
             try:
                 raw = page.extract_text() or ""
@@ -170,12 +233,17 @@ class PdfExtractor:
                 unreadable.append(index)
                 continue
 
+            pages.append((index, text))
+
+        boilerplate = find_boilerplate([text for _, text in pages])
+
+        for index, text in pages:
             units.append(
                 ExtractedUnit(
                     page_or_slide=index,
                     text=text,
                     confidence=score_confidence(text),
-                    section=_detect_heading(text),
+                    section=_detect_heading(text, boilerplate),
                     metadata={"char_count": len(text)},
                 )
             )

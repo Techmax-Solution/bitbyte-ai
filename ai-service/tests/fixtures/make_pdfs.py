@@ -149,6 +149,38 @@ def make_hyphenated() -> None:
     (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
 
 
+def make_running_header() -> None:
+    """A professionally formatted PDF with a running header on every page.
+
+    The header repeats with only the page number changing, exactly as a report
+    template produces. Naive heading detection reports it as every page's title
+    and the real section names are lost.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+
+    sections = [
+        ("FOUNDATION", "Executive Summary", "We are building a learning tool."),
+        ("USER AND PROBLEM", "Problem Statement", "Students lack structure."),
+        ("SOLUTION MODEL", "Proposed Solution", "A course-grounded loop."),
+        ("EXPERIENCE", "Student Journey", "From upload to mastery evidence."),
+    ]
+    for number, (band, title, body) in enumerate(sections, start=1):
+        pdf.setFont("Helvetica", 8)
+        pdf.drawString(72, height - 48, f"Product Vision Document | Page {number}")
+        pdf.setFont("Helvetica-Bold", 10)
+        pdf.drawString(72, height - 80, band)
+        pdf.setFont("Helvetica-Bold", 14)
+        pdf.drawString(72, height - 104, title)
+        pdf.setFont("Helvetica", 11)
+        pdf.drawString(72, height - 130, body)
+        pdf.showPage()
+
+    pdf.save()
+    (FIXTURES / "running_header.pdf").write_bytes(buffer.getvalue())
+
+
 def make_unicode() -> None:
     """Bullets, en dashes and curly quotes, as every real document contains.
 
@@ -200,6 +232,7 @@ def main() -> None:
     make_encrypted()
     make_corrupt()
     make_hyphenated()
+    make_running_header()
     make_unicode()
     make_textbook()
     for path in sorted(FIXTURES.glob("*.pdf")):

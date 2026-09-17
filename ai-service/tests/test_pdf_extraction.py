@@ -287,3 +287,63 @@ def test_unicode_punctuation_survives_extraction(extractor: PdfExtractor) -> Non
     assert "Developer \u2013 Associate" in text, "en dash lost"
     assert "\u2014" in text, "em dash lost"
     assert "\u201crewrites\u201d" in text, "curly quotes lost"
+
+
+# --- running headers -----------------------------------------------------------
+
+
+def test_running_header_is_not_reported_as_the_heading(
+    extractor: PdfExtractor,
+) -> None:
+    """Found on a real product-vision PDF.
+
+    Every page reported the document's running header as its title, so all
+    fifteen sections carried the same meaningless label and the real section
+    names were lost.
+    """
+    result = extractor.extract(load("running_header.pdf"))
+    sections = [u.section for u in result.units]
+
+    assert not any("Product Vision Document" in (s or "") for s in sections)
+    assert sections == [
+        "FOUNDATION",
+        "USER AND PROBLEM",
+        "SOLUTION MODEL",
+        "EXPERIENCE",
+    ]
+
+
+def test_boilerplate_detection_ignores_the_page_number(
+    extractor: PdfExtractor,
+) -> None:
+    """A running header differs only by its number, so digits must be ignored."""
+    from app.extraction.pdf import find_boilerplate
+
+    # The header differs only by its number; each page's own heading differs.
+    pages = [
+        f"Course Notes | Page {n}\nSection {chr(64 + n)} Title\nBody text."
+        for n in range(1, 6)
+    ]
+    boilerplate = find_boilerplate(pages)
+
+    assert any("course notes" in key for key in boilerplate)
+    assert not any("title" in key for key in boilerplate)
+
+
+def test_short_documents_keep_their_headings(extractor: PdfExtractor) -> None:
+    """Below three pages, repetition is not evidence of a header.
+
+    A two-page CV whose pages both start with a name must not have that name
+    stripped as boilerplate.
+    """
+    from app.extraction.pdf import find_boilerplate
+
+    assert find_boilerplate(["A\nbody", "A\nbody"]) == frozenset()
+
+
+def test_document_without_a_header_is_unaffected(extractor: PdfExtractor) -> None:
+    result = extractor.extract(load("lecture_05_sql_joins.pdf"))
+    sections = {u.page_or_slide: u.section for u in result.units}
+
+    assert sections[6] == "Inner Join"
+    assert sections[7] == "Left Outer Join"
