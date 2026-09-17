@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     # own slides in retrieval and would have Phase 3 proposing 200 topics for
     # a 12-topic course. The PRD requires that an over-limit file explain the
     # limit and suggest splitting rather than simply refusing (PRD 21).
+    # OCR fallback. Only used on PDF pages that yield no text at all; a PDF
+    # with a text layer is always read locally, which testing showed is both
+    # free and higher-confidence than OCR.
+    azure_docint_endpoint: str = ""
+    azure_docint_key: str = ""
+    ocr_enabled: bool = True
+
     max_file_bytes: int = 50 * 1024 * 1024
     max_pages: int = 300
     large_document_warning_pages: int = 150

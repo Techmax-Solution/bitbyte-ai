@@ -134,4 +134,9 @@ def summarise(result: ExtractionResult, chunks: list[Chunk]) -> dict:
         # One line per gap saying which part failed and why, so the student
         # can act on it rather than being told only that something failed.
         "gap_descriptions": result.describe_gaps(),
+        # Units that read successfully but carry images text extraction
+        # cannot see. Not a failure, but coverage of them is incomplete.
+        "units_with_unread_visuals": sum(
+            1 for u in result.units if u.metadata.get("has_unread_visuals")
+        ),
     }

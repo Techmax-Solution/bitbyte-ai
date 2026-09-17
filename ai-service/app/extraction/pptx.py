@@ -164,6 +164,17 @@ def _clean(text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _count_pictures(slide) -> int:
+    """Pictures on a slide, counted even when its text extracted fine.
+
+    A slide can read as a complete success while its diagram carries the actual
+    teaching point. Recording this lets coverage stay honest.
+    """
+    return sum(
+        1 for shape in slide.shapes if "PICTURE" in str(shape.shape_type or "")
+    )
+
+
 def _describe_empty_slide(slide) -> str:
     """Why a slide produced no text.
 
@@ -296,6 +307,8 @@ class PptxExtractor:
             metadata={
                 "has_notes": bool(notes),
                 "char_count": len(text),
+                "image_count": _count_pictures(slide),
+                "has_unread_visuals": _count_pictures(slide) > 0,
             },
         )
 

@@ -165,6 +165,24 @@ course actually covers, rather than simply rejecting the file.
 `is_large_document` is a warning, not an error: the file is processed normally
 and Laravel may surface a prompt.
 
+## OCR fallback
+
+PDF pages that yield no text locally are sent to Azure Document Intelligence.
+Scope is deliberately narrow, based on testing against real files:
+
+- **PDF only.** On PPTX, Azure returns a flat word list with no line grouping,
+  losing the titles, speaker notes and table structure local extraction keeps.
+- **Only failed pages trigger it.** A document that reads cleanly never incurs a
+  call or a charge; a 50-page file with 3 scanned pages is charged for 3.
+- **Blank pages are never sent.** There is nothing to read.
+- **OCR confidence replaces the local heuristic**, because the heuristic cannot
+  judge text it did not read. Low-confidence OCR is barred from assessment by
+  the same threshold as any other text.
+- Recovered chunks carry `from_ocr: true`, so authored text can be told apart
+  from text a machine read off a picture.
+
+A page OCR also cannot read - a photograph, a pure diagram - stays an honest gap.
+
 ## Error handling
 
 Errors are user-safe by construction. `code` is stable and displayable; `detail`
