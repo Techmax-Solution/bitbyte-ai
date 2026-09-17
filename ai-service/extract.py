@@ -169,6 +169,19 @@ def main() -> int:
     return 0 if run_one(target, args) else 1
 
 
+def _force_utf8_output() -> None:
+    """Print UTF-8 regardless of the console's code page.
+
+    Windows terminals default to cp1252, which cannot represent bullets, en
+    dashes or curly quotes. Without this the tool renders correctly extracted
+    text as "?" and makes a working extractor look broken.
+    """
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
+
 def _silence_logs() -> None:
     """Extraction logs are noise here; the printed output is the point."""
     import logging
@@ -181,5 +194,6 @@ def _silence_logs() -> None:
 
 
 if __name__ == "__main__":
+    _force_utf8_output()
     _silence_logs()
     sys.exit(main())

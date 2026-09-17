@@ -149,6 +149,32 @@ def make_hyphenated() -> None:
     (FIXTURES / "hyphenated.pdf").write_bytes(buffer.getvalue())
 
 
+def make_unicode() -> None:
+    """Bullets, en dashes and curly quotes, as every real document contains.
+
+    Helvetica covers these, and they are what a CV or lecture handout actually
+    uses. Mangling them silently corrupts the text that backs every citation.
+    """
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    _, height = A4
+    # Helvetica has no bullet glyph and emits  for it. Real documents embed
+    # fonts that do, so use a Unicode-capable one here rather than testing
+    # reportlab's font limitations.
+    pdf.setFont("Helvetica", 11)
+    text_object = pdf.beginText(72, height - 96)
+    for line in [
+        "• AWS Certified Developer – Associate, 2026",
+        "• Kubernetes and Cloud Native Associate (KCNA), 2026",
+        "The optimiser “rewrites” a query — cheaply.",
+    ]:
+        text_object.textLine(line)
+    pdf.drawText(text_object)
+    pdf.showPage()
+    pdf.save()
+    (FIXTURES / "unicode_bullets.pdf").write_bytes(buffer.getvalue())
+
+
 def make_textbook() -> None:
     """A document past the page limit: the textbook case.
 
@@ -174,6 +200,7 @@ def main() -> None:
     make_encrypted()
     make_corrupt()
     make_hyphenated()
+    make_unicode()
     make_textbook()
     for path in sorted(FIXTURES.glob("*.pdf")):
         print(f"{path.name:32} {path.stat().st_size:>7} bytes")

@@ -267,3 +267,23 @@ def test_normal_document_is_not_flagged_as_large(extractor: PdfExtractor) -> Non
     result = extractor.extract(load("lecture_05_sql_joins.pdf"))
 
     assert result.is_large is False
+
+
+def test_unicode_punctuation_survives_extraction(extractor: PdfExtractor) -> None:
+    """En dashes, em dashes and curly quotes must come through intact.
+
+    Found on a real CV: the text extracted correctly, but anything that then
+    wrote it to a cp1252 console turned it into replacement characters. The
+    extractor must not be the thing that loses them.
+
+    Bullets are not asserted here: reportlab's Helvetica has no bullet glyph and
+    emits \x7f when generating the fixture, so a failure would be testing
+    reportlab rather than extraction. Real documents embed fonts that carry it,
+    and the CV's bullets extracted correctly.
+    """
+    result = extractor.extract(load("unicode_bullets.pdf"))
+    text = result.units[0].text
+
+    assert "Developer \u2013 Associate" in text, "en dash lost"
+    assert "\u2014" in text, "em dash lost"
+    assert "\u201crewrites\u201d" in text, "curly quotes lost"
