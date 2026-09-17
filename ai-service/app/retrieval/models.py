@@ -223,6 +223,12 @@ def create_schema(engine) -> None:
     Uses IF NOT EXISTS throughout so it is safe to call on every start, which
     keeps local development and tests from needing a separate migration step.
     """
+    # Imported for its side effect: a table registers on Base.metadata when its
+    # module is imported, so course map tables would silently never be created
+    # without this. Local to the function because that package imports Base from
+    # here.
+    import app.course_intelligence.models  # noqa: F401
+
     with engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)

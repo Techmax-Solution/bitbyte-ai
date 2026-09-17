@@ -28,7 +28,11 @@ from app.course_intelligence.schemas import (
     ScopeStatus,
     SourceReference,
 )
-from app.course_intelligence.signals import TeachingSignals, detect_signals
+from app.course_intelligence.signals import (
+    TeachingSignals,
+    detect_signals,
+    relevant_results,
+)
 from app.retrieval.evidence import (
     SupportStatus,
     _detect_conflicts,
@@ -102,6 +106,12 @@ def assess_coverage(
     decision is a pure function that can be tested without infrastructure.
     """
     scope_results, teaching_results = partition_evidence(results)
+
+    # Retrieval ranks by similarity, so a query for one topic returns pages
+    # about its neighbours. Those pages are not weak evidence about this topic,
+    # they are evidence about a different one, and letting them through turns
+    # "your materials do not cover this" into "your materials mention this".
+    teaching_results = relevant_results(topic, teaching_results)
 
     # Nothing teaches this. When a syllabus declares it, that is a coverage gap
     # the student can act on; otherwise the topic is simply absent.

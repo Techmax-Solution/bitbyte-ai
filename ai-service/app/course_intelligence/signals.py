@@ -185,6 +185,32 @@ def _relevant_text(result: SearchResult, terms: list[str]) -> str:
     return " ".join(sentences[i] for i in sorted(keep))
 
 
+def is_about(result: SearchResult, terms: list[str]) -> bool:
+    """Whether a retrieved chunk names the topic anywhere at all.
+
+    Retrieval ranks by similarity, so a query for Subtraction happily returns
+    the page about Addition. That page is not evidence about subtraction, and
+    counting it as any is the difference between reporting a topic as missing
+    and reporting it as mentioned - which is the difference between telling a
+    student their materials do not cover something and implying they do.
+
+    A matching heading counts even when the body is empty, so a slide titled
+    with the topic and holding only an unreadable diagram is still about it.
+    """
+    heading = f"{result.heading or ''} {result.heading_path or ''}".lower()
+    if any(term in heading for term in terms):
+        return True
+    return any(term in result.text.lower() for term in terms)
+
+
+def relevant_results(topic: str, results: list[SearchResult]) -> list[SearchResult]:
+    """The retrieved chunks that actually name the topic."""
+    terms = [term for term in query_terms(topic) if len(term) > 2]
+    if not terms:
+        return list(results)
+    return [result for result in results if is_about(result, terms)]
+
+
 def detect_signals(topic: str, results: list[SearchResult]) -> TeachingSignals:
     """Find the kinds of teaching the retrieved material offers for a topic."""
     terms = [term for term in query_terms(topic) if len(term) > 2]

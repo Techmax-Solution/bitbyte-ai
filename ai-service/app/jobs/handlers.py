@@ -44,6 +44,19 @@ NON_RETRYABLE_EXTRACTION_CODES = frozenset(
     }
 )
 
+# Course map failures that will not improve on a retry. A course with
+# nothing indexed stays that way until someone uploads something, and
+# retrying says nothing new while delaying the message that would.
+NON_RETRYABLE_COURSE_MAP_CODES = frozenset(
+    {
+        "no_usable_sources",
+        "insufficient_course_evidence",
+        "invalid_model_output",
+        "source_verification_failed",
+        "dependency_validation_failed",
+    }
+)
+
 
 def _required(job: JobStatus, key: str) -> str:
     value = job.payload.get(key)
@@ -211,3 +224,71 @@ def handle_retrieval_indexing(job: JobStatus) -> HandlerResult:
         # would claim semantic coverage it does not have.
         partial=result.state == IndexState.PARTIAL.value,
     )
+
+
+@register_handler(JobType.COURSE_MAP_GENERATION)
+def handle_course_map_generation(job: JobStatus) -> HandlerResult:
+    """Propose a course map from everything currently indexed for a course.
+
+    Reads nothing from disk. Phase 2 already persisted the chunks, so this
+    depends only on the database, which is what lets a map be regenerated after
+    the uploaded files are long gone.
+    """
+    from app.core.database import session_scope
+    from app.course_intelligence.proposal import generate_proposal, snapshot_hash
+    from app.course_intelligence.schemas import ConfirmedMap
+    from app.course_intelligence.storage import save_proposal
+    from app.evaluation.course_map import measure_proposal
+
+    if job.course_uuid is None:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="course_uuid is required",
+            retryable=False,
+        )
+
+    raw_map = job.payload.get("confirmed_map")
+    try:
+        confirmed = ConfirmedMap.model_validate(raw_map) if raw_map else None
+    except ValueError as exc:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="confirmed_map did not match the expected shape",
+            retryable=False,
+        ) from exc
+
+    with session_scope() as session:
+        snapshot = snapshot_hash(session, job.course_uuid)
+        proposal = generate_proposal(session, job.course_uuid, confirmed)
+
+        if not proposal.topics:
+            raise JobFailure(
+                code="no_usable_sources",
+                detail="No indexed material for this course names any topic",
+                retryable=False,
+            )
+
+        save_proposal(session, proposal)
+        metrics = measure_proposal(proposal)
+        data = {
+            "course_uuid": str(job.course_uuid),
+            "proposal_uuid": str(proposal.uuid),
+            "proposal_version": proposal.proposal_version,
+            "source_snapshot_hash": snapshot,
+            "generator_version": proposal.generator_version,
+            "topic_count": proposal.topic_count,
+            "module_count": len(proposal.modules),
+            "dependency_count": len(proposal.dependencies),
+            "coverage_gaps": len(proposal.coverage_gaps),
+            "changes": len(proposal.changes),
+            "has_scope_anchor": proposal.has_scope_anchor,
+            "warnings": proposal.warnings,
+            "metrics": metrics.as_dict(),
+        }
+
+    # A map whose topics cannot all be studied is still a good map. What makes
+    # the result partial is the service knowing it could not assess some of
+    # them, or that no syllabus anchored the scope it reported.
+    incomplete = not proposal.has_scope_anchor or bool(proposal.coverage_gaps)
+
+    return HandlerResult(data=data, partial=incomplete)

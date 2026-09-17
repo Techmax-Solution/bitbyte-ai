@@ -87,6 +87,27 @@ def test_scope_and_teaching_evidence_are_separated() -> None:
     assert teaching == [lecture]
 
 
+def test_a_neighbouring_page_is_not_evidence_about_this_topic() -> None:
+    """Found by the database-backed test, invisible to hand-built results.
+
+    Retrieval ranks by similarity, so a query for Subtraction happily returns
+    the page teaching Addition. Counting that as evidence reported a syllabus
+    topic as mentioned when nothing in the materials names it, which is the
+    difference between telling a student to go and find material and letting
+    them believe they already have it.
+    """
+    addition = result(
+        "Addition is combining two numbers. For example 1 + 1 = 2.",
+        heading="Addition",
+    )
+
+    assessment = assess_coverage(
+        "subtraction", [addition], ScopeStatus.CONFIRMED_SCOPE
+    )
+
+    assert assessment.status is CoverageStatus.MISSING
+
+
 def test_a_topic_with_no_evidence_at_all_is_missing() -> None:
     assessment = assess_coverage("multiplication", [])
 
