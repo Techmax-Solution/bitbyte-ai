@@ -54,7 +54,9 @@ class Chunk(BaseModel):
     """
 
     chunk_uuid: UUID
-    course_uuid: UUID
+    # Absent for student-level work. Study planning spans every course a
+    # student is taking, so there is no one course to name.
+    course_uuid: UUID | None = None
     source: SourceRef
     text: str
     content_hash: str
@@ -100,7 +102,9 @@ class JobRequest(BaseModel):
     """
 
     job_type: JobType
-    course_uuid: UUID
+    # Absent for student-level work. Study planning spans every course a
+    # student is taking, so there is no one course to name.
+    course_uuid: UUID | None = None
     correlation_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
     callback_url: str | None = None
@@ -128,7 +132,9 @@ class JobStatus(BaseModel):
     job_uuid: UUID
     job_type: JobType
     state: JobState
-    course_uuid: UUID
+    # Absent for student-level work. Study planning spans every course a
+    # student is taking, so there is no one course to name.
+    course_uuid: UUID | None = None
     correlation_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime

@@ -155,18 +155,72 @@ def test_one_course_cannot_take_the_whole_session() -> None:
 # --- TEST 12 and 13: prerequisites -------------------------------------------------
 
 
-def test_an_unmet_prerequisite_is_reviewed_before_what_it_blocks() -> None:
+def test_a_topic_is_not_studied_before_the_one_it_depends_on() -> None:
+    """Foundations first, and only the foundation.
+
+    Offering both puts the advanced topic in tonight's session alongside the
+    thing it depends on, and ordering cannot save that: whichever comes second
+    was meant to come first for somebody. The blocked topic waits and returns
+    once its prerequisite is done.
+    """
     foundation = topic("Functional Dependencies", sequence=0)
     advanced = topic("Normalization", sequence=1)
     advanced.prerequisite_topic_uuids = [foundation.uuid]
 
     dependent_course = course("Databases", [foundation, advanced], exam_in_days=14)
-    contexts = build_contexts(dependent_course, MONDAY)
+    snap = snapshot([dependent_course])
 
-    assert contexts[advanced.uuid].is_blocked
-    assert choose_activity_type(contexts[advanced.uuid]) is (
-        ActivityType.PREREQUISITE_REVIEW
-    )
+    assert build_contexts(dependent_course, MONDAY)[advanced.uuid].is_blocked
+
+    scheduled = [a.topic_uuid for a in generate_candidates(snap, MONDAY)]
+    assert foundation.uuid in scheduled
+    assert advanced.uuid not in scheduled
+
+
+def test_a_blocked_topic_returns_once_its_foundation_is_done() -> None:
+    foundation = topic("Functional Dependencies", sequence=0, is_completed=True)
+    advanced = topic("Normalization", sequence=1)
+    advanced.prerequisite_topic_uuids = [foundation.uuid]
+
+    snap = snapshot([course("Databases", [foundation, advanced], exam_in_days=14)])
+
+    scheduled = [a.topic_uuid for a in generate_candidates(snap, MONDAY)]
+    assert advanced.uuid in scheduled
+
+
+def test_a_blocked_topic_is_still_shown_on_the_roadmap() -> None:
+    """Held back from tonight is not the same as hidden.
+
+    The roadmap says it is coming and why it cannot happen yet, which is what
+    stops "not tonight" reading as "not on your course".
+    """
+    from app.planning.roadmap import build_roadmap
+
+    foundation = topic("Functional Dependencies", sequence=0)
+    advanced = topic("Normalization", sequence=1)
+    advanced.prerequisite_topic_uuids = [foundation.uuid]
+    dependent_course = course("Databases", [foundation, advanced], exam_in_days=14)
+
+    roadmap = build_roadmap(dependent_course, snapshot([dependent_course]), MONDAY)
+    item = next(i for i in roadmap.items if i.topic_uuid == advanced.uuid)
+
+    assert item.is_blocked
+    assert "earlier topic" in item.blocked_reason
+
+
+def test_the_roadmap_puts_a_foundation_before_what_it_blocks() -> None:
+    from app.planning.roadmap import build_roadmap
+
+    foundation = topic("Functional Dependencies", sequence=5)
+    advanced = topic("Normalization", sequence=1)
+    advanced.prerequisite_topic_uuids = [foundation.uuid]
+    dependent_course = course("Databases", [advanced, foundation], exam_in_days=14)
+
+    roadmap = build_roadmap(dependent_course, snapshot([dependent_course]), MONDAY)
+    order = [i.topic_uuid for i in roadmap.items]
+
+    # Course sequence puts Normalization first; the dependency graph overrules it.
+    assert order.index(foundation.uuid) < order.index(advanced.uuid)
 
 
 def test_a_topic_blocking_several_others_outranks_one_blocking_none() -> None:

@@ -21,6 +21,8 @@ teaching, thin coverage is offered as review rather than as a full lesson.
 
 from __future__ import annotations
 
+import structlog
+
 from app.planning.policy import PlanningPolicy, get_policy
 from app.planning.schemas import (
     ActivityType,
@@ -36,6 +38,8 @@ from app.planning.scoring import (
     coverage_context,
     dependency_context,
 )
+
+logger = structlog.get_logger(__name__)
 
 # Mastery states where the topic has been met before, so review is the right
 # shape of work rather than first teaching.
@@ -73,9 +77,9 @@ def choose_activity_type(
             else ActivityType.REVIEW_TOPIC
         )
 
-    # Foundations first. Studying on top of an unmet prerequisite is how a
-    # student spends an evening confused about the wrong thing.
-    if context.is_blocked:
+    # Shoring up a foundation others depend on. Distinct from first teaching:
+    # the student has met this before and what it holds up needs it solid.
+    if context.blocks and topic.mastery_state is MasteryState.DEVELOPING:
         return ActivityType.PREREQUISITE_REVIEW
 
     if topic.is_completed:
@@ -212,15 +216,34 @@ def generate_candidates(
     )
 
     candidates: list[PlannedActivity] = []
+    blocked_out = 0
     for course in snapshot.active_courses:
         if course.uuid in excluded:
             continue
 
         contexts = build_contexts(course, today, active)
         for context in contexts.values():
+            # A topic whose foundation is missing is not offered today. Its
+            # unmet prerequisite is a candidate in this same course and carries
+            # a bonus for what it blocks, so it gets studied first and this
+            # topic returns once it is no longer blocked.
+            #
+            # Offering both would put the advanced topic in tonight's session
+            # ahead of the thing it depends on, which is precisely the evening
+            # of confusion the dependency graph exists to prevent.
+            if context.is_blocked:
+                blocked_out += 1
+                continue
+
             breakdown = score_topic(context, snapshot, today, active)
             if breakdown.total <= 0:
                 continue
             candidates.append(build_activity(context, breakdown, snapshot, active))
 
+    logger.info(
+        "planning.candidates_generated",
+        courses=len(snapshot.active_courses),
+        candidates=len(candidates),
+        held_back_by_prerequisites=blocked_out,
+    )
     return sorted(candidates, key=lambda a: a.priority, reverse=True)

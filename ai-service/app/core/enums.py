@@ -51,6 +51,7 @@ class JobType(str, Enum):
     DOCUMENT_PROCESSING = "document_processing"
     RETRIEVAL_INDEXING = "retrieval_indexing"
     COURSE_MAP_GENERATION = "course_map_generation"
+    STUDY_PLAN_GENERATION = "study_plan_generation"
     LESSON_GENERATION = "lesson_generation"
     FLASHCARD_GENERATION = "flashcard_generation"
     QUIZ_GENERATION = "quiz_generation"

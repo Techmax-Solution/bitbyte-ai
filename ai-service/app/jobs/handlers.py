@@ -292,3 +292,64 @@ def handle_course_map_generation(job: JobStatus) -> HandlerResult:
     incomplete = not proposal.has_scope_anchor or bool(proposal.coverage_gaps)
 
     return HandlerResult(data=data, partial=incomplete)
+
+
+@register_handler(JobType.STUDY_PLAN_GENERATION)
+def handle_study_plan_generation(job: JobStatus) -> HandlerResult:
+    """Build a student's plan in the background.
+
+    Touches no database. Everything the planner needs arrives in the payload,
+    because Laravel owns availability, assessments and missions, and a second
+    copy here would only drift from the first.
+
+    Idempotency comes from the snapshot hash rather than from a job identity:
+    the same inputs under the same planner and policy produce the same plan, so
+    a job delivered twice cannot create two competing active plans.
+    """
+    from app.planning.plan import build_plan
+    from app.planning.schemas import PlanningSnapshot
+
+    raw = job.payload.get("snapshot")
+    if not raw:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="payload.snapshot is required",
+            retryable=False,
+        )
+
+    try:
+        snapshot = PlanningSnapshot.model_validate(raw)
+    except ValueError as exc:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="snapshot did not match the expected shape",
+            retryable=False,
+        ) from exc
+
+    plan = build_plan(snapshot)
+    mission = plan.today_mission
+
+    data = {
+        "plan_uuid": str(plan.uuid),
+        "student_uuid": str(plan.student_uuid),
+        "input_snapshot_hash": plan.input_snapshot_hash,
+        "planner_version": plan.planner_version,
+        "policy_version": plan.policy_version,
+        "weekly_available_minutes": plan.capacity.weekly_available_minutes,
+        "weekly_usable_minutes": plan.capacity.weekly_usable_minutes,
+        "capacity_status": plan.capacity.status.value,
+        "capacity_shortfall_minutes": plan.capacity.shortfall_minutes,
+        "roadmaps": len(plan.roadmaps),
+        "mission_uuid": str(mission.uuid) if mission else None,
+        "mission_planned_minutes": mission.planned_minutes if mission else 0,
+        "mission_activities": len(mission.activities) if mission else 0,
+        "courses_represented": len(mission.course_uuids) if mission else 0,
+        "warnings": plan.warnings,
+    }
+
+    # A plan the student cannot fully act on is still a good plan. What makes
+    # the result partial is the service knowing it could not schedule
+    # everything that matters, or that it has no availability to plan against.
+    incomplete = plan.capacity.has_shortfall or plan.requires_availability
+
+    return HandlerResult(data=data, partial=incomplete)
