@@ -343,6 +343,191 @@ Everything the map contains is backed by something in a document. When a
 provider is added, anything it produces will carry `is_ai_inferred` and the
 `ai_inference` provenance label before it reaches a student.
 
+## Study planning (Phase 4)
+
+The AI service works out what a student should study next. Laravel owns every
+fact it plans from, and every plan it produces is a proposal.
+
+The rule the whole design turns on:
+
+> **A student has one time budget, not one per course.**
+
+Seven courses each proposing a sensible two-hour evening is fourteen hours of
+work for someone who has two. So no course plans anything on its own. Every
+course contributes candidate activities, they compete for the same minutes, and
+one mission comes out. A course receiving nothing on a given day is a correct
+outcome, not a gap to fill.
+
+### Three levels, deliberately not merged
+
+- **Course roadmap** — the learning sequence inside one course. Priority and
+  order, not a calendar. Shown in the course workspace.
+- **Student plan** — how the week's limited time divides across active courses.
+- **Today's Mission** — a student-level object bounded by today's real capacity.
+  Shown on Home. One mission covers every course, because a student has one
+  evening rather than one evening per course.
+
+### Endpoints
+
+```
+POST /api/v1/planning/plan      { snapshot }                    -> all three levels
+POST /api/v1/planning/mission   { snapshot, for_date? }         -> today only
+POST /api/v1/planning/recover   { snapshot, mission, completed_activity_uuids,
+                                  next_date }
+POST /api/v1/planning/diff      { previous, current }           -> what changed
+POST /api/v1/planning/explain   { activity }                    -> why this
+GET  /api/v1/planning/policy                                    -> weights in force
+```
+
+The same work runs in the background under job type `study_plan_generation`,
+with the snapshot in the payload. Note that this job carries **no
+`course_uuid`** — study planning spans every course a student takes, so that
+field is now optional on jobs.
+
+### Laravel sends the whole snapshot, every time
+
+The service keeps no planning state. Availability, assessment dates, confirmed
+maps, completions, skips and missed sessions all live in Laravel, and a planner
+working from its own stale mirror of someone's timetable produces confident
+plans for a week that no longer exists.
+
+```json
+{
+  "student_uuid": "uuid",
+  "semester_uuid": "uuid",
+  "timezone": "Africa/Accra",
+  "for_date": "2026-09-21",
+  "availability": {
+    "weekly": [{ "weekday": 0, "minutes": 120 }],
+    "exceptions": [{ "on_date": "2026-09-23", "minutes": 30 }],
+    "blocked_dates": ["2026-09-25"],
+    "version": 4
+  },
+  "courses": [
+    {
+      "uuid": "uuid",
+      "title": "Database Systems",
+      "state": "active",
+      "map_confirmed": true,
+      "course_map_version": 3,
+      "topics": [
+        {
+          "uuid": "uuid",
+          "title": "Normalization",
+          "sequence": 4,
+          "prerequisite_topic_uuids": ["uuid"],
+          "prerequisite_evidence": { "uuid": "explicit" },
+          "coverage_status": "limited",
+          "mastery_state": "not_enough_evidence",
+          "retrieval_due": false,
+          "is_completed": false
+        }
+      ],
+      "assessments": [
+        { "uuid": "uuid", "title": "Midterm", "on_date": "2026-10-03",
+          "weight": 0.3, "covers_topic_uuids": [] }
+      ],
+      "last_studied_at": "2026-09-18T19:00:00Z",
+      "minutes_studied_last_7_days": 95
+    }
+  ],
+  "missed": [], "skipped": [], "completed": [],
+  "override": { "available_minutes": 30 },
+  "active_mission_uuid": null
+}
+```
+
+`weekday` is Monday = 0. `timezone` matters: "today" is the student's local
+calendar day, and a mission generated either side of midnight must belong to
+the day they are actually living in.
+
+### Fields that change the answer
+
+**`state`** — only `active` courses are planned for. Paused and archived
+courses keep their history and receive nothing.
+
+**`map_confirmed`** — a roadmap built from an unconfirmed AI proposal is still
+returned, at lower confidence and with a warning. It must not be presented with
+the authority of a map the student checked.
+
+**`coverage_status`** — from Phase 3. `missing` and `mention_only` mean the
+material cannot teach the topic, so the planner returns a **coverage recovery**
+action ("add material for Multiplication") instead of a lesson. Those activities
+carry `is_coverage_recovery: true` and must never be counted as study time.
+
+**`prerequisite_evidence`** — Phase 3 labels each edge `explicit`, `structural`
+or `inferred`. A guess moves the plan less than a stated fact.
+
+**`active_mission_uuid`** — set it while a mission is under way. The planner
+then returns `today_mission: null` and applies changes to the next mission
+instead, so nobody twenty minutes into an evening finds the work swapped out.
+
+**`provenance_type` on indexed material** (from Phase 2) is now load-bearing:
+topics found only in `student_source` material are `inferred_scope`, because a
+student's own notes prove they wrote something down, not that it is on the
+course.
+
+### Guarantees
+
+- `planned_minutes + buffer_minutes <= available_minutes`, always. This is
+  asserted in code, not assumed.
+- Optional activities are returned separately and never counted as required.
+- Every selected activity carries at least one reason code.
+- Identical inputs produce an identical plan and an identical
+  `input_snapshot_hash`, so a job delivered twice cannot create two competing
+  plans, and a student refreshing Home does not get a reshuffled evening.
+
+### Missed sessions do not accumulate
+
+A missed Monday does **not** become a 240-minute Wednesday. Call `/recover`:
+completed activities stay completed, only what fits the next session carries
+forward, and the rest is reported as `deferred`. A plan that grows every time
+life intervenes stops being a plan.
+
+Planner-generated text never characterises the student. "Your plan has been
+rebalanced" — not "you are falling behind".
+
+### No availability
+
+If the student has not set availability, the plan comes back with
+`availability_required` in `warnings` and no mission. This is not an error, and
+the service will not invent a default: guessing capacity means inventing
+homework nobody agreed to.
+
+### Capacity shortfall
+
+When the week's high-priority work exceeds the week's time, `capacity.status` is
+`shortfall` and `shortfall_minutes` says by how much. The plan covers what fits
+and defers the rest explicitly. Silently dropping the excess and reporting a
+complete week is the comfortable option and a lie the student discovers at the
+exam.
+
+### Assessment dates
+
+Multiple assessments per course are supported and expected — quiz, midterm,
+project, final. Do not model a single permanent exam date.
+
+A date in the past is reported as `assessment_date_in_past:<uuid>:<course>` in
+warnings and never planned towards. The student is the only one who can say
+whether it should be corrected or archived.
+
+A course with no assessment date still gets planned, on sequence, prerequisites
+and coverage, with lower deadline pressure.
+
+### Explanations
+
+Reason codes are the real output; the sentence is generated from them. The
+service will state a deadline as a count ("your exam is in 12 days") and will
+never predict what is on it. `/explain` returns reason codes, contexts and a
+summary — never internal scores or weights.
+
+### Known limitation
+
+Duration estimates are policy defaults, not measurements. `CompletedActivity`
+accepts `actual_minutes` so real data can calibrate them; until there is some,
+a "25 minute" lesson is an assumption. `policy_version` is stored on every plan
+so estimates can change without making old plans inexplicable.
+
 ## Open questions for the backend team
 
 1. **Callback or polling for MVP?** Callback is fewer round trips; polling is
