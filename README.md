@@ -20,8 +20,12 @@ Two consequences worth internalising before writing code here:
   model may phrase the explanation; it does not decide the priority.
 
 See [docs/integration-contract.md](docs/integration-contract.md) for the
-boundary definition, [docs/execution-plan.md](docs/execution-plan.md) for the
-6-week plan, and [docs/week-0-explained.md](docs/week-0-explained.md) for a
+boundary definition, [docs/phase-5-tutor.md](docs/phase-5-tutor.md),
+[docs/phase-6-flashcards.md](docs/phase-6-flashcards.md) and
+[docs/phase-7-assessments.md](docs/phase-7-assessments.md) for the tutor,
+flashcard and assessment contracts in detail,
+[docs/execution-plan.md](docs/execution-plan.md) for
+the 6-week plan, and [docs/week-0-explained.md](docs/week-0-explained.md) for a
 plain-language account of what exists so far.
 
 ## Quick start
@@ -65,7 +69,7 @@ ai-service/app/
   extraction/           PDF / PPTX / DOCX / OCR              (Phase 1)
   retrieval/            chunking, embeddings, hybrid search  (Phase 2)
   course_intelligence/  course map proposals                 (Phase 3)
-  recommendations/      priority scoring, mission composer   (Phase 4)
+  planning/             priority scoring, mission composer   (Phase 4)
   tutor/                guided lessons, scaffolded help      (Phase 5)
   flashcards/           card generation and scheduling       (Phase 6)
   assessments/          question generation and quality gates(Phase 7)
@@ -103,9 +107,24 @@ mastery evidence updates -> next activity changes.
 
 - Every material claim exposes provenance: lecturer / student / supplementary /
   AI inference / insufficient evidence.
+- A lesson is never generated for a topic the uploaded material cannot teach.
+  "Not enough evidence to teach this" is the correct output, not a fallback.
 - "Not enough reliable evidence" is a success state, not a failure.
 - Low-confidence extraction never backs scored assessment.
 - New topics show "Not enough evidence", never 0%.
 - One good quiz is not mastery. Uploads, clicks and time are not evidence.
+- Reading a lesson step is not learning. Passive activity emits evidence of
+  strength `none`, and hint usage travels with every observation so an
+  independent success is never confused with a scaffolded one.
+- One flashcard answered Easy is not mastery. Retrieval evidence is capped
+  below `strong`, and every review records whether it was a delayed recall or
+  the same sitting.
+- A question must not affect evidence unless the question itself is valid. A
+  quiz answer is the strongest observation this product makes, and it is only
+  emitted once the question has passed eleven quality checks; a question found
+  broken later has its evidence re-marked rather than deleted.
+- A wrong answer that reads like the right one is marked wrong. Marking is
+  deterministic or rubric-based, never embedding similarity, because similarity
+  rewards the exact misconception the course is trying to correct.
 - Readiness is an estimate with confidence, never a predicted grade.
 - No unrestricted web research; supplementary sources are opt-in and labelled.

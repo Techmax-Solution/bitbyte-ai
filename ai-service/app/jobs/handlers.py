@@ -353,3 +353,271 @@ def handle_study_plan_generation(job: JobStatus) -> HandlerResult:
     incomplete = plan.capacity.has_shortfall or plan.requires_availability
 
     return HandlerResult(data=data, partial=incomplete)
+
+
+# Tutor failures that will not improve on a retry. A topic the uploaded
+# material cannot teach stays that way until somebody uploads something, and
+# retrying three times says nothing new while delaying the message that would.
+NON_RETRYABLE_TUTOR_CODES = frozenset(
+    {
+        "insufficient_lesson_evidence",
+        "invalid_payload",
+        "no_usable_sources",
+    }
+)
+
+
+@register_handler(JobType.LESSON_GENERATION)
+def handle_lesson_generation(job: JobStatus) -> HandlerResult:
+    """Plan a guided lesson ahead of a student opening it.
+
+    Only the *plan* is built here, never the step content. A lesson written end
+    to end in advance cannot adapt to the answer given at step four, costs
+    tokens for steps nobody reaches, and has to be discarded when the student
+    pauses. Pre-computing the plan is the part that is both useful and safe:
+    it warms the retrieval and tells Laravel in advance whether this activity
+    can be taught at all.
+
+    A topic the materials cannot support fails with a non-retryable code rather
+    than returning an empty lesson, so the mission can be re-planned into a
+    coverage recovery action instead of a lesson with nothing behind it.
+    """
+    from app.core.database import session_scope
+    from app.tutor.evidence import blocked_outcome, gather_topic_evidence
+    from app.tutor.planner import plan_lesson, plan_warnings
+    from app.tutor.schemas import SessionStartRequest
+
+    raw = job.payload.get("request")
+    if not raw:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="payload.request is required",
+            retryable=False,
+        )
+
+    try:
+        request = SessionStartRequest.model_validate(raw)
+    except ValueError as exc:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="request did not match the expected shape",
+            retryable=False,
+        ) from exc
+
+    with session_scope() as session:
+        evidence = gather_topic_evidence(
+            session, request.course_uuid, request.topic
+        )
+
+    blocked = blocked_outcome(
+        evidence, request.topic.title, allow_supplementary=request.allow_supplementary
+    )
+    if blocked is not None:
+        raise JobFailure(
+            code="insufficient_lesson_evidence",
+            detail=blocked.reason.value,
+            retryable=False,
+        )
+
+    plan = plan_lesson(request, evidence)
+    warnings = plan_warnings(plan, request.activity.estimated_minutes)
+
+    data = {
+        "session_uuid": str(request.session_uuid),
+        "plan_uuid": str(plan.uuid),
+        "course_uuid": str(request.course_uuid),
+        "topic_uuid": str(plan.topic_uuid) if plan.topic_uuid else None,
+        "session_type": plan.session_type.value,
+        "learning_objective": plan.learning_objective,
+        "objective_is_ai_inferred": plan.learning_objective_is_ai_inferred,
+        "step_count": len(plan.steps),
+        "interaction_count": plan.interaction_count,
+        "planned_minutes": plan.planned_minutes,
+        "budget_minutes": request.activity.estimated_minutes,
+        "support_status": plan.support_status,
+        "source_scope": plan.source_scope.value,
+        "retrieval_trace_id": plan.retrieval_trace_id,
+        "pedagogy_version": plan.pedagogy_version,
+        "lesson_plan_version": plan.lesson_plan_version,
+        "prompt_version": plan.prompt_version,
+        "warnings": warnings + list(evidence.warnings),
+    }
+
+    # A plan built over material the sources only partly support, or over pages
+    # that disagree, is still worth having. What makes it partial is the
+    # service knowing the lesson will have to carry a caveat.
+    incomplete = bool(warnings) or bool(evidence.warnings)
+
+    return HandlerResult(data=data, partial=incomplete)
+
+
+# Card generation failures that will not improve on a retry. A topic the
+# uploaded material cannot teach stays that way until somebody uploads
+# something, and retrying says nothing new while delaying the message that
+# would.
+NON_RETRYABLE_FLASHCARD_CODES = frozenset(
+    {
+        "insufficient_instructional_evidence",
+        "missing_source_coverage",
+        "blocked_low_confidence",
+        "no_testable_concepts",
+        "invalid_payload",
+    }
+)
+
+
+@register_handler(JobType.FLASHCARD_GENERATION)
+def handle_flashcard_generation(job: JobStatus) -> HandlerResult:
+    """Build cards for one confirmed topic in the background.
+
+    Offered as a job as well as an endpoint because building out a whole
+    course's decks is a batch operation nobody should wait on, while a student
+    asking for cards on one topic is a request that can return.
+
+    A topic the material cannot teach fails with a non-retryable code rather
+    than returning an empty deck, so the caller is told which kind of gap it is
+    and can prompt for material instead of silently recording zero cards.
+    """
+    from app.core.database import session_scope
+    from app.flashcards.generation import generate_from_db
+    from app.flashcards.schemas import GenerationStatus, TopicCardRequest
+
+    raw = job.payload.get("request")
+    if not raw:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="payload.request is required",
+            retryable=False,
+        )
+
+    try:
+        request = TopicCardRequest.model_validate(raw)
+    except ValueError as exc:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="request did not match the expected shape",
+            retryable=False,
+        ) from exc
+
+    with session_scope() as session:
+        result = generate_from_db(session, request)
+
+    if result.status is not GenerationStatus.GENERATED:
+        raise JobFailure(
+            code=result.status.value,
+            detail=result.reason_code or result.status.value,
+            retryable=result.status.value not in NON_RETRYABLE_FLASHCARD_CODES,
+        )
+
+    data = {
+        "course_uuid": str(request.course_uuid),
+        "topic_uuid": str(result.topic_uuid) if result.topic_uuid else None,
+        "topic_title": result.topic_title,
+        "status": result.status.value,
+        "card_count": len(result.cards),
+        "rejected_count": len(result.rejected),
+        "candidates_considered": result.candidates_considered,
+        "type_distribution": result.type_distribution,
+        "needs_review_count": sum(
+            1 for card in result.cards if card.status.value == "needs_review"
+        ),
+        "support_status": result.support_status,
+        "generation_version": result.generation_version,
+        "retrieval_trace_id": result.retrieval_trace_id,
+        "source_snapshot": result.source_snapshot,
+        "cards": [card.model_dump(mode="json") for card in result.cards],
+        "warnings": result.warnings,
+    }
+
+    # A deck containing cards the gate flagged is still a good deck. What makes
+    # the result partial is the service knowing somebody has to look at them.
+    incomplete = bool(result.warnings) or any(
+        card.status.value == "needs_review" for card in result.cards
+    )
+
+    return HandlerResult(data=data, partial=incomplete)
+
+
+# Quiz generation failures that will not improve on a retry. A topic the
+# uploaded material cannot assess stays that way until somebody uploads
+# something.
+NON_RETRYABLE_ASSESSMENT_CODES = frozenset(
+    {
+        "insufficient_assessment_evidence",
+        "missing_source_coverage",
+        "blocked_low_confidence",
+        "no_valid_questions",
+        "invalid_topic",
+        "invalid_payload",
+    }
+)
+
+
+@register_handler(JobType.QUIZ_GENERATION)
+def handle_quiz_generation(job: JobStatus) -> HandlerResult:
+    """Build a quiz for confirmed topics in the background.
+
+    Offered as a job as well as an endpoint because building a question bank
+    across a course is a batch operation nobody should wait on, while a student
+    asking for one quiz is a request that can return.
+
+    A blueprint the material cannot fill returns PARTIAL with the shortfall
+    described, rather than either failing or padding the quiz out with
+    questions whose answers are not in the course.
+    """
+    from app.assessments.generation import generate_from_db
+    from app.assessments.schemas import GenerationStatus, QuizGenerationRequest
+    from app.core.database import session_scope
+
+    raw = job.payload.get("request")
+    if not raw:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="payload.request is required",
+            retryable=False,
+        )
+
+    try:
+        request = QuizGenerationRequest.model_validate(raw)
+    except ValueError as exc:
+        raise JobFailure(
+            code="invalid_payload",
+            detail="request did not match the expected shape",
+            retryable=False,
+        ) from exc
+
+    with session_scope() as session:
+        result = generate_from_db(session, request)
+
+    if result.status not in {GenerationStatus.GENERATED, GenerationStatus.PARTIAL}:
+        raise JobFailure(
+            code=result.status.value,
+            detail=result.reason_code or result.status.value,
+            retryable=result.status.value not in NON_RETRYABLE_ASSESSMENT_CODES,
+        )
+
+    quiz = result.quiz
+    data = {
+        "course_uuid": str(request.course_uuid),
+        "assessment_type": request.assessment_type.value,
+        "status": result.status.value,
+        "quiz_uuid": str(quiz.uuid) if quiz else None,
+        "requested_count": result.requested_count,
+        "generated_valid_count": result.generated_valid_count,
+        "candidates_considered": result.candidates_considered,
+        "rejected_count": len(result.rejected),
+        "reused_count": result.reused_count,
+        "unfulfilled": [u.model_dump(mode="json") for u in result.unfulfilled],
+        "rejection_reasons": sorted(
+            {reason.value for r in result.rejected for reason in r.reasons}
+        ),
+        "quiz": quiz.model_dump(mode="json") if quiz else None,
+        "warnings": result.warnings,
+    }
+
+    # A quiz short of its blueprint is still a good quiz. What makes the result
+    # partial is the service knowing it could not set everything that was asked
+    # for, which is a fact about the material rather than a failure.
+    return HandlerResult(
+        data=data, partial=result.status is GenerationStatus.PARTIAL
+    )
