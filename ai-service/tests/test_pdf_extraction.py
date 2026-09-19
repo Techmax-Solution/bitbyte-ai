@@ -1,8 +1,4 @@
-"""PDF extraction tests.
-
-Run against real generated PDFs rather than mocks, because the behaviour that
-matters here is what pypdf does with real files.
-"""
+"""PDF extraction tests."""
 
 from pathlib import Path
 
@@ -43,11 +39,7 @@ def test_every_unit_knows_its_page(extractor: PdfExtractor) -> None:
 
 
 def test_page_numbers_are_one_indexed_and_correct(extractor: PdfExtractor) -> None:
-    """The sixth page must cite as page 6, not 5.
-
-    Off-by-one here would make every citation in the product point one page
-    away from the evidence.
-    """
+    """The sixth page must cite as page 6, not 5."""
     result = extractor.extract(load("lecture_05_sql_joins.pdf"))
     page_six = next(u for u in result.units if u.page_or_slide == 6)
 
@@ -79,11 +71,7 @@ def test_headings_are_detected_as_sections(extractor: PdfExtractor) -> None:
 def test_scanned_pages_are_reported_as_gaps_not_dropped(
     extractor: PdfExtractor,
 ) -> None:
-    """Pages with no text layer must be named, not silently omitted.
-
-    A course map built from this document would otherwise claim coverage of
-    material the system never actually read.
-    """
+    """Pages with no text layer must be named, not silently omitted."""
     result = extractor.extract(load("partial_scan.pdf"))
 
     assert result.state is ProcessingState.PARTIAL
@@ -195,12 +183,7 @@ def test_extractor_supports_pdf_categories(extractor: PdfExtractor) -> None:
 
 
 def test_short_but_clean_text_stays_assessment_safe() -> None:
-    """Brevity is not a reading failure.
-
-    Regression test: a short-page penalty once scored clean slide bullets at
-    0.70, below the assessment threshold, which would have barred well-read
-    slide decks from backing any quiz question.
-    """
+    """Brevity is not a reading failure."""
     bullet = "Inner Join: returns only matching rows"
 
     assert score_confidence(bullet) >= 0.75
@@ -217,12 +200,7 @@ def test_broken_text_stays_below_the_assessment_threshold() -> None:
 
 
 def test_document_past_the_page_limit_is_refused(extractor: PdfExtractor) -> None:
-    """The textbook case.
-
-    A 900-page textbook uploaded as course material swamps the lecturer's own
-    slides in retrieval and would have course-map generation proposing hundreds
-    of topics for a twelve-topic course.
-    """
+    """The textbook case."""
     with pytest.raises(ExtractionError) as exc:
         extractor.extract(load("textbook_301_pages.pdf"))
 
@@ -270,17 +248,7 @@ def test_normal_document_is_not_flagged_as_large(extractor: PdfExtractor) -> Non
 
 
 def test_unicode_punctuation_survives_extraction(extractor: PdfExtractor) -> None:
-    """En dashes, em dashes and curly quotes must come through intact.
-
-    Found on a real CV: the text extracted correctly, but anything that then
-    wrote it to a cp1252 console turned it into replacement characters. The
-    extractor must not be the thing that loses them.
-
-    Bullets are not asserted here: reportlab's Helvetica has no bullet glyph and
-    emits \x7f when generating the fixture, so a failure would be testing
-    reportlab rather than extraction. Real documents embed fonts that carry it,
-    and the CV's bullets extracted correctly.
-    """
+    """En dashes, em dashes and curly quotes must come through intact."""
     result = extractor.extract(load("unicode_bullets.pdf"))
     text = result.units[0].text
 
@@ -295,12 +263,7 @@ def test_unicode_punctuation_survives_extraction(extractor: PdfExtractor) -> Non
 def test_running_header_is_not_reported_as_the_heading(
     extractor: PdfExtractor,
 ) -> None:
-    """Found on a real product-vision PDF.
-
-    Every page reported the document's running header as its title, so all
-    fifteen sections carried the same meaningless label and the real section
-    names were lost.
-    """
+    """Found on a real product-vision PDF."""
     result = extractor.extract(load("running_header.pdf"))
     sections = [u.section for u in result.units]
 
@@ -331,11 +294,7 @@ def test_boilerplate_detection_ignores_the_page_number(
 
 
 def test_short_documents_keep_their_headings(extractor: PdfExtractor) -> None:
-    """Below three pages, repetition is not evidence of a header.
-
-    A two-page CV whose pages both start with a name must not have that name
-    stripped as boilerplate.
-    """
+    """Below three pages, repetition is not evidence of a header."""
     from app.extraction.pdf import find_boilerplate
 
     assert find_boilerplate(["A\nbody", "A\nbody"]) == frozenset()
@@ -355,12 +314,7 @@ def test_document_without_a_header_is_unaffected(extractor: PdfExtractor) -> Non
 def test_blank_document_is_distinguished_from_a_scan(
     extractor: PdfExtractor,
 ) -> None:
-    """Found on a real file from a failed "Print to PDF" export.
-
-    Both cases yield no text, but the advice differs: a scan needs OCR or a
-    digital copy, while a blank file needs re-exporting. Reporting them the same
-    way sends the student after the wrong fix.
-    """
+    """Found on a real file from a failed "Print to PDF" export."""
     with pytest.raises(ExtractionError) as exc:
         extractor.extract(load("blank_pages.pdf"))
 
@@ -381,13 +335,7 @@ def test_scanned_document_still_reports_no_readable_text(
 def test_vector_outlined_text_is_diagnosed_distinctly(
     extractor: PdfExtractor,
 ) -> None:
-    """Found on a real file produced by Windows "Print to PDF".
-
-    A human sees words, but every character was converted to line and curve
-    commands, so the file contains no characters at all. Reporting it as a scan
-    would send the student looking for OCR when the fix is to export the file
-    properly from the original document.
-    """
+    """Found on a real file produced by Windows "Print to PDF"."""
     from pypdf import PdfReader
 
     from app.extraction.pdf import _page_render_kind

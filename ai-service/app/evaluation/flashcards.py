@@ -1,30 +1,4 @@
-"""Flashcard quality metrics.
-
-Two numbers matter more than the rest, and both are ones a system inclined to
-flatter itself would leave uncomputed.
-
-**`unsupported_card_rate`** is the fraction of published cards whose answer is
-not present in the source they cite. It is zero today by construction, because
-every candidate is read out of a sentence rather than written. Measuring it
-anyway is the point: the moment a model is allowed to phrase the questions,
-this is the number that moves, and a metric added only after the failure it
-detects is a metric nobody trusts.
-
-**`blocked_rate`** is the fraction of topics that produced no cards. A high
-value is not a failure of the generator. It is an accurate description of a
-course whose materials are thin, and the correct response is to ask the student
-for more material rather than to loosen the gate until the number improves.
-That is worth stating explicitly, because the temptation to tune it is exactly
-how a product starts inventing content.
-
-The rejection mix is the operational metric. A sudden shift - duplicates
-climbing, or source support collapsing - says something changed upstream in
-extraction or retrieval, and says it before a student notices the deck got
-worse.
-
-No card text and no student answers are recorded here. Counts and rates carry
-everything the metrics need.
-"""
+"""Flashcard quality metrics."""
 
 from __future__ import annotations
 
@@ -71,11 +45,7 @@ class GenerationMetrics:
 
     @property
     def acceptance_rate(self) -> float:
-        """Share of candidates that became cards.
-
-        Low is not bad. The gate exists to reject, and a run that published two
-        of nine candidates is describing material that supports two good cards.
-        """
+        """Share of candidates that became cards."""
         if not self.candidates:
             return 0.0
         return round(self.cards_accepted / self.candidates, 4)
@@ -135,12 +105,7 @@ class GenerationMetrics:
 
 
 def _answer_is_supported(card: Flashcard, evidence: TopicEvidence) -> bool:
-    """Whether the cited material actually says what the card's answer says.
-
-    Compared against the chunks the card cites, not the whole retrieval set: a
-    card citing page 5 while drawing its answer from page 12 is exactly the
-    failure this metric exists to catch.
-    """
+    """Whether the cited material actually says what the card's answer says."""
     if card.provenance_type is not ContentProvenance.COURSE_SOURCE:
         return True
     cited = {ref.chunk_uuid for ref in card.source_refs}
@@ -244,12 +209,7 @@ class ReviewMetrics:
 
     @property
     def delayed_success_rate(self) -> float:
-        """Share of reviews that demonstrated anything durable.
-
-        The number worth watching. A deck answered entirely in one sitting has
-        a high pass rate and a delayed success rate near zero, and only the
-        second of those describes learning.
-        """
+        """Share of reviews that demonstrated anything durable."""
         if not self.reviews:
             return 0.0
         return round(self.delayed_successes / self.reviews, 4)
@@ -311,12 +271,7 @@ def measure_reviews(
 
 
 def measure_queue(queue: ReviewQueue) -> dict:
-    """What one queue looked like.
-
-    `overdue_share` is the one to watch over time: a steadily rising value
-    means the student is being given more than they can finish, which is a
-    planning problem rather than a scheduling one.
-    """
+    """What one queue looked like."""
     count = queue.card_count or 1
     return {
         "cards": queue.card_count,
@@ -339,12 +294,7 @@ def measure_queue(queue: ReviewQueue) -> dict:
 def measure_card_health(
     cards: list[Flashcard], states: list[FlashcardReviewState] | None = None
 ) -> dict:
-    """The state of a student's deck.
-
-    `stale_share` is the number that says whether the lifecycle is working. It
-    should rise when material is deleted and fall when it is replaced; a value
-    that only ever rises means revalidation is not being called.
-    """
+    """The state of a student's deck."""
     total = len(cards) or 1
     by_status: dict[str, int] = {}
     for card in cards:
@@ -370,12 +320,7 @@ def measure_card_health(
 
 
 def aggregate(runs: list[GenerationMetrics]) -> dict:
-    """Roll several generation runs into the numbers worth watching.
-
-    The grounding rate is reported as a maximum as well as a mean, because a
-    mean hides the one topic that invented something and that topic is the
-    whole problem.
-    """
+    """Roll several generation runs into the numbers worth watching."""
     if not runs:
         return {}
     return {
@@ -400,10 +345,5 @@ def aggregate(runs: list[GenerationMetrics]) -> dict:
 
 
 def evidence_is_never_strong(events: list) -> bool:
-    """Whether the flashcard evidence cap held.
-
-    Checked as a metric as well as a test, because the cap is the product rule
-    this phase turns on and a regression in it would otherwise be invisible
-    until Phase 8 started concluding things.
-    """
+    """Whether the flashcard evidence cap held."""
     return all(event.strength is not EvidenceStrength.STRONG for event in events)

@@ -1,32 +1,4 @@
-"""Flashcard and study-asset contracts.
-
-What Laravel sends to generate or review study assets, and what comes back.
-
-Three separations run through this module and none of them may collapse.
-
-**Card versus schedule.** A `Flashcard` is a question with an answer and the
-evidence behind it. A `FlashcardReviewState` is when that card should next come
-back for one student. They are different objects with different lifetimes: a
-card can be regenerated, invalidated by a deleted source or edited by its owner
-without touching the schedule, and a schedule advances every few days without
-the card changing a word. Merging them is how a card edit silently resets
-somebody's six-week interval.
-
-**Schedule versus mastery.** A card's stability is a claim about when it will
-be forgotten. It is not a claim about whether the student understands the
-topic, and nothing here computes one. Phase 6 emits retrieval evidence; Phase 8
-decides what it means. A student pressing Easy once has told us something worth
-recording and almost nothing worth concluding.
-
-**Proposal versus record.** Laravel owns the cards, the reviews and the due
-state. This service proposes cards, validates them, and computes what the next
-interval should be. `FlashcardReviewState` travels in the request and comes back
-in the response, the same way the planning snapshot and the session state do -
-one copy of a student's progress, held by the system of record.
-
-The evidence event type is deliberately the one Phase 5 already defined rather
-than a second one. Phase 8 should consume a single stream.
-"""
+"""Flashcard and study-asset contracts."""
 
 from __future__ import annotations
 
@@ -42,22 +14,16 @@ from app.tutor.schemas import (
     LessonCitation,
 )
 
-# The structured citation, shared with Phase 5 rather than redefined. A card
-# carries the chunk and source-unit identifiers, not merely a printable string,
-# because "Lecture 5.pdf - page 7" cannot be re-checked against anything when
-# the file is reprocessed.
+# Shared with Phase 5. Carries identifiers, not a string, so it re-checks.
 SourceCitation = LessonCitation
 
-# Bumped when card generation changes in a way that alters what is produced, so
-# a card stays explainable under the rules that made it.
+# Bumped when generation changes what is produced, so a card stays explainable.
 GENERATION_VERSION = "1.0.0"
 
 # Bumped when asset generation changes shape or content.
 ASSET_VERSION = "1.0.0"
 
-# Algorithm plus parameter set. Stored on every review so a schedule computed
-# last term stays explainable after an upgrade, and so a future scheduler can
-# migrate state deliberately rather than by discarding history.
+# Algorithm plus parameters, so an old schedule stays explainable.
 SCHEDULER_VERSION = "fsrs-v1.0.0"
 
 
@@ -65,13 +31,7 @@ SCHEDULER_VERSION = "fsrs-v1.0.0"
 
 
 class CardType(str, Enum):
-    """What kind of retrieval a card asks for.
-
-    Types are not decoration. A deck of nothing but FACTUAL recall teaches a
-    student to recognise vocabulary and leaves them unable to apply it, which
-    is the commonest way flashcards fail people. Only types the source material
-    can actually support are generated.
-    """
+    """What kind of retrieval a card asks for."""
 
     FACTUAL = "factual"
     CONCEPTUAL = "conceptual"
@@ -82,14 +42,7 @@ class CardType(str, Enum):
 
 
 class CardStatus(str, Enum):
-    """Where a card stands.
-
-    STALE is the one that matters. A card whose supporting source was deleted
-    has not become wrong, but it has stopped being course-grounded, and
-    continuing to show it as though the lecturer still backed it is the quiet
-    failure this status exists to prevent. Stale cards leave the review queue
-    until they are revalidated.
-    """
+    """Where a card stands."""
 
     DRAFT = "draft"
     ACTIVE = "active"
@@ -101,14 +54,7 @@ class CardStatus(str, Enum):
 
 
 class CardOrigin(str, Enum):
-    """Who wrote the card.
-
-    Three values rather than two, because the third is where the product
-    usually gets this wrong. A card the AI wrote and the student then fixed is
-    neither purely generated nor purely personal: regeneration must not
-    overwrite it, and its evidence is not the same as a validated
-    source-grounded card's.
-    """
+    """Who wrote the card."""
 
     AI_GENERATED = "ai_generated"
     STUDENT_CREATED = "student_created"
@@ -116,12 +62,7 @@ class CardOrigin(str, Enum):
 
 
 class CardDifficulty(str, Enum):
-    """How much retrieval effort a card demands.
-
-    A property of the card, never of the student. "Hard" means the question
-    asks for application rather than recognition; it does not mean the person
-    answering it struggles.
-    """
+    """How much retrieval effort a card demands."""
 
     EASY = "easy"
     MEDIUM = "medium"
@@ -129,13 +70,7 @@ class CardDifficulty(str, Enum):
 
 
 class ValidationOutcome(str, Enum):
-    """What the quality gate decided.
-
-    NEEDS_REVIEW is not a soft rejection. It is the honest state for a card
-    whose evidence is real but uncertain - a low-confidence scan, two sources
-    that disagree - where publishing it silently would assert more than the
-    material supports and discarding it would lose something worth keeping.
-    """
+    """What the quality gate decided."""
 
     VALID = "valid"
     NEEDS_REVIEW = "needs_review"
@@ -143,12 +78,7 @@ class ValidationOutcome(str, Enum):
 
 
 class RejectionReason(str, Enum):
-    """Why a candidate did not become a card.
-
-    Stable codes so the evaluation harness can report which gate is doing the
-    work, and so a sudden shift in the mix is visible as a number rather than
-    as a student noticing the deck got worse.
-    """
+    """Why a candidate did not become a card."""
 
     UNSUPPORTED_ANSWER = "unsupported_answer"
     AMBIGUOUS_QUESTION = "ambiguous_question"
@@ -165,13 +95,7 @@ class RejectionReason(str, Enum):
 
 
 class GenerationStatus(str, Enum):
-    """Whether cards could be made at all.
-
-    Every value except GENERATED is a successful response describing a real
-    state of somebody's course. Generating the cards anyway from a model's
-    general knowledge of the subject is the failure that Phases 1 to 3 exist to
-    prevent, and it would land here.
-    """
+    """Whether cards could be made at all."""
 
     GENERATED = "generated"
     INSUFFICIENT_INSTRUCTIONAL_EVIDENCE = "insufficient_instructional_evidence"
@@ -182,15 +106,7 @@ class GenerationStatus(str, Enum):
 
 
 class ReviewRating(int, Enum):
-    """The student's own report of how recall went.
-
-    Ordered so the scheduler can compare them, and integer-valued because the
-    algorithm arithmetic uses the grade directly.
-
-    These are self-reported. A student pressing Easy has told us the card felt
-    easy, which is useful for scheduling and weak as evidence about what they
-    know - the two uses must not be confused.
-    """
+    """The student's own report of how recall went."""
 
     AGAIN = 1
     HARD = 2
@@ -207,12 +123,7 @@ class ReviewRating(int, Enum):
 
 
 class SchedulerState(str, Enum):
-    """Where a card sits in the scheduler's own lifecycle.
-
-    LEARNING and RELEARNING are measured in minutes and exist because a card
-    just failed is not a card to postpone for days. REVIEW is the long-interval
-    state the whole system is aiming at.
-    """
+    """Where a card sits in the scheduler's own lifecycle."""
 
     NEW = "new"
     LEARNING = "learning"
@@ -221,12 +132,7 @@ class SchedulerState(str, Enum):
 
 
 class DueStatus(str, Enum):
-    """Whether a card wants reviewing now.
-
-    OVERDUE is kept distinct from DUE because it changes ordering: a card three
-    weeks past its date has been forgotten further than one due this morning,
-    and showing them in date order would leave the worst-decayed cards last.
-    """
+    """Whether a card wants reviewing now."""
 
     NEW = "new"
     LEARNING = "learning"
@@ -237,14 +143,7 @@ class DueStatus(str, Enum):
 
 
 class ReviewContext(str, Enum):
-    """What the review is for.
-
-    NORMAL is spaced retrieval across a semester. REVISION and
-    FINAL_PREPARATION compress intervals as an exam approaches, and are
-    accepted here as a scheduler input so that Phase 9 can drive them without a
-    second scheduler being written. Phase 6 implements the input, not the
-    revision logic.
-    """
+    """What the review is for."""
 
     NORMAL = "normal"
     REVISION = "revision"
@@ -262,13 +161,7 @@ class AssetType(str, Enum):
 
 
 class ExplanationLevel(str, Enum):
-    """How much detail an explanation goes into.
-
-    Every level is held to the same accuracy. "Simple" means fewer words, not
-    fewer qualifiers: reducing "1NF ensures each attribute contains atomic
-    values" to "1NF means making tables simple" is not a simpler explanation,
-    it is a wrong one that reads more easily.
-    """
+    """How much detail an explanation goes into."""
 
     SIMPLE = "simple"
     STANDARD = "standard"
@@ -276,11 +169,7 @@ class ExplanationLevel(str, Enum):
 
 
 class GenerationTrigger(str, Enum):
-    """Why generation was asked for.
-
-    Recorded so the cost of generation can be attributed to a cause. Cards
-    regenerated on every page view is the failure mode this makes visible.
-    """
+    """Why generation was asked for."""
 
     MAP_CONFIRMED = "map_confirmed"
     LESSON_COMPLETED = "lesson_completed"
@@ -306,15 +195,7 @@ class RevalidationOutcome(str, Enum):
 
 
 class Flashcard(BaseModel):
-    """One card, with the evidence behind it.
-
-    Not canonical. Laravel owns the card record, its visibility and its
-    deletion; this is what the service proposes or revalidates.
-
-    `source_refs` carries structured citations rather than a printable string,
-    because the whole lifecycle depends on being able to ask "is this chunk
-    still indexed?" when a file is deleted or reprocessed.
-    """
+    """One card, with the evidence behind it."""
 
     uuid: UUID = Field(default_factory=uuid4)
     student_uuid: UUID | None = None
@@ -336,11 +217,9 @@ class Flashcard(BaseModel):
     status: CardStatus = CardStatus.ACTIVE
     validity_status: ValidationOutcome = ValidationOutcome.VALID
 
-    # The sentence this card was read out of, kept so a regeneration can tell
-    # whether the material behind the card actually changed.
+    # Kept so a regeneration can tell whether the material actually changed.
     source_sentence: str = ""
-    # Stable identity across regenerations: the same concept read from the same
-    # place produces the same key, which is what lets a student's edit survive.
+    # Stable across regenerations, which is what lets a student's edit survive.
     origin_key: str = ""
 
     card_version: int = 1
@@ -354,12 +233,7 @@ class Flashcard(BaseModel):
 
     @property
     def is_course_grounded(self) -> bool:
-        """Whether this card may be presented as backed by the course.
-
-        Requires both a course-source label and actual citations. Either alone
-        is how supplementary or personal content ends up wearing the lecturer's
-        authority.
-        """
+        """Whether this card may be presented as backed by the course."""
         return (
             self.provenance_type is ContentProvenance.COURSE_SOURCE
             and bool(self.source_refs)
@@ -373,12 +247,7 @@ class Flashcard(BaseModel):
 
 
 class FlashcardCandidate(BaseModel):
-    """A card before the quality gate has seen it.
-
-    Kept as a distinct type so that raw generation output cannot be mistaken
-    for a publishable card anywhere in the pipeline. Nothing becomes a
-    `Flashcard` without passing through validation.
-    """
+    """A card before the quality gate has seen it."""
 
     question: str
     answer: str
@@ -389,8 +258,7 @@ class FlashcardCandidate(BaseModel):
     source_refs: list[SourceCitation] = Field(default_factory=list)
     source_sentence: str = ""
     origin_key: str = ""
-    # Which chunk the answer was read out of, so the source-support gate checks
-    # against the right text rather than the whole retrieval set.
+    # So the support gate checks the right text, not the whole retrieval set.
     source_chunk_uuid: UUID | None = None
 
 
@@ -409,12 +277,7 @@ class FlashcardValidation(BaseModel):
 
 
 class RejectedCandidate(BaseModel):
-    """A candidate that did not make it, and why.
-
-    Returned rather than dropped. A generation run that produced two cards from
-    nine candidates is telling the operator something about the material, and
-    silently reporting "2 cards" hides it.
-    """
+    """A candidate that did not make it, and why."""
 
     question: str
     card_type: CardType
@@ -426,13 +289,7 @@ class RejectedCandidate(BaseModel):
 
 
 class TopicCardRequest(BaseModel):
-    """Ask for cards on one confirmed topic.
-
-    The topic arrives from Laravel rather than being looked up, for the same
-    reason the planning snapshot and the tutor's topic context do: the
-    confirmed map is Laravel's, and cards built from the service's own idea of
-    the topic would ignore the student's edits to it.
-    """
+    """Ask for cards on one confirmed topic."""
 
     student_uuid: UUID | None = None
     course_uuid: UUID
@@ -451,19 +308,14 @@ class TopicCardRequest(BaseModel):
     allow_supplementary: bool = False
     trigger: GenerationTrigger = GenerationTrigger.STUDENT_REQUESTED
 
-    # Cards Laravel already holds for this topic, so the duplicate gate can see
-    # them and a regeneration does not propose what already exists.
+    # So the duplicate gate can see what Laravel already holds.
     existing_cards: list[Flashcard] = Field(default_factory=list)
     max_cards: int | None = None
     correlation_id: str | None = None
 
 
 class GenerationResult(BaseModel):
-    """What one generation run produced.
-
-    A run that produced nothing is a normal outcome with a status explaining
-    which kind of nothing it was, not an error.
-    """
+    """What one generation run produced."""
 
     status: GenerationStatus
     topic_uuid: UUID | None = None
@@ -498,16 +350,7 @@ class GenerationResult(BaseModel):
 
 
 class FlashcardReviewState(BaseModel):
-    """When one card should next come back, for one student.
-
-    Carries the scheduler's own working state - stability and difficulty - so
-    that a schedule can be recomputed and explained rather than only obeyed.
-    Both are properties of a card-student pair, not of the student.
-
-    `applied_review_uuids` is what makes review submission idempotent without
-    the service keeping a database: a retried request naming a review already
-    applied returns the state untouched.
-    """
+    """When one card should next come back, for one student."""
 
     card_uuid: UUID
     student_uuid: UUID | None = None
@@ -521,18 +364,15 @@ class FlashcardReviewState(BaseModel):
 
     review_count: int = 0
     lapse_count: int = 0
-    # Days. Fractional below a day so learning steps can be minutes without a
-    # second unit, and so an interval is never silently rounded to zero.
+    # Days, fractional so learning steps can be minutes without a second unit.
     current_interval_days: float = 0.0
-    # FSRS state. Stability is the number of days until recall probability
-    # falls to the target; difficulty is 1-10 and describes the card.
+    # Stability is days until recall falls to target; difficulty is 1-10.
     stability: float = 0.0
     difficulty: float = 0.0
     learning_step: int = 0
 
     suspended: bool = False
-    # Recent review identifiers, newest last. Bounded: this is a replay guard,
-    # not an audit log, and the audit log is Laravel's.
+    # Bounded: a replay guard, not an audit log. The audit log is Laravel's.
     applied_review_uuids: list[UUID] = Field(default_factory=list)
 
     @property
@@ -541,22 +381,14 @@ class FlashcardReviewState(BaseModel):
 
 
 class ReviewSubmission(BaseModel):
-    """One rating, submitted once.
-
-    `review_uuid` is generated by the client and is the idempotency key. A
-    dropped connection that causes the same rating to arrive twice must not
-    advance the schedule twice, and the only thing that can tell the difference
-    between a retry and a genuine second review is an identifier the caller
-    chose before sending.
-    """
+    """One rating, submitted once."""
 
     review_uuid: UUID = Field(default_factory=uuid4)
     review_session_uuid: UUID | None = None
     card_uuid: UUID
     rating: ReviewRating
     reviewed_at: datetime
-    # Set when the product captured an actual typed answer, so a self-rating
-    # can be read alongside whether the answer was right.
+    # So a self-rating can be read alongside whether the answer was right.
     response_correct: bool | None = None
     hint_used: bool = False
     duration_ms: int | None = None
@@ -564,13 +396,7 @@ class ReviewSubmission(BaseModel):
 
 
 class FlashcardReview(BaseModel):
-    """One completed review, as history.
-
-    Append-only by contract: every field describes what was true at the moment
-    of the review, so a schedule can be reconstructed rather than trusted. The
-    before-and-after intervals are both kept because "this card jumped from six
-    days to a month" is the question people actually ask.
-    """
+    """One completed review, as history."""
 
     uuid: UUID = Field(default_factory=uuid4)
     review_session_uuid: UUID | None = None
@@ -588,8 +414,7 @@ class FlashcardReview(BaseModel):
     previous_state: SchedulerState = SchedulerState.NEW
     new_state: SchedulerState = SchedulerState.LEARNING
 
-    # Hours since the previous review of this card. The single most useful
-    # number for telling durable retrieval from tapping through a deck.
+    # The best number for telling durable retrieval from tapping through a deck.
     elapsed_hours: float | None = None
     same_session_repeat: bool = False
 
@@ -629,12 +454,7 @@ class QueuedCard(BaseModel):
 
 
 class ReviewQueueRequest(BaseModel):
-    """Ask for a set of cards to review.
-
-    `available_minutes` is the constraint that matters. Phase 4 allocated ten
-    minutes; returning eighty cards is not a fuller queue, it is a queue nobody
-    finishes, and it makes the plan untrustworthy.
-    """
+    """Ask for a set of cards to review."""
 
     student_uuid: UUID
     timezone: str = "UTC"
@@ -650,8 +470,7 @@ class ReviewQueueRequest(BaseModel):
     max_cards: int | None = None
     max_new_cards: int | None = None
     context: ReviewContext = ReviewContext.NORMAL
-    # Set by Laravel when the mission activity this fulfils is known, so the
-    # queue can be traced back to the plan that asked for it.
+    # So the queue can be traced back to the plan that asked for it.
     mission_activity_uuid: UUID | None = None
     correlation_id: str | None = None
 
@@ -669,9 +488,7 @@ class ReviewQueue(BaseModel):
     due_card_count: int = 0
     overdue_card_count: int = 0
 
-    # Cards that were due and did not fit. Reported rather than hidden: a
-    # student with ninety due cards and ten minutes should be told, not left to
-    # discover the backlog.
+    # Reported, not hidden: ninety due and ten minutes should be said out loud.
     deferred_count: int = 0
     topic_distribution: dict[str, int] = Field(default_factory=dict)
     course_distribution: dict[str, int] = Field(default_factory=dict)
@@ -684,12 +501,7 @@ class ReviewQueue(BaseModel):
 
 
 class ReviewSessionState(BaseModel):
-    """A review session in progress, held by Laravel between calls.
-
-    Resuming is not a feature here either: the queue and what has been answered
-    travel in the request, so a dropped connection loses nothing that was
-    already submitted.
-    """
+    """A review session in progress, held by Laravel between calls."""
 
     session_uuid: UUID = Field(default_factory=uuid4)
     student_uuid: UUID
@@ -706,10 +518,7 @@ class ReviewSessionState(BaseModel):
 
 
 class ReviewProgress(BaseModel):
-    """Where the student is in the session.
-
-    No countdown. `estimated_remaining_minutes` is information, not pressure.
-    """
+    """Where the student is in the session."""
 
     card_index: int = 0
     total_cards: int = 0
@@ -717,11 +526,7 @@ class ReviewProgress(BaseModel):
 
 
 class ReviewOutcome(BaseModel):
-    """The result of one rating.
-
-    `duplicate` is a successful outcome: it means the caller retried and the
-    service declined to advance the schedule a second time.
-    """
+    """The result of one rating."""
 
     state: FlashcardReviewState
     review: FlashcardReview | None = None
@@ -732,11 +537,7 @@ class ReviewOutcome(BaseModel):
 
 
 class ReviewSessionSummary(BaseModel):
-    """How a review session went.
-
-    Counts and next dates. No percentage, because a percentage after twenty
-    cards would be read as mastery and this phase does not compute one.
-    """
+    """How a review session went."""
 
     session_uuid: UUID
     cards_reviewed: int = 0
@@ -748,8 +549,7 @@ class ReviewSessionSummary(BaseModel):
     cards_remaining: int = 0
     completed: bool = False
 
-    # Topics where the student pressed Again or Hard. An observation about this
-    # session, not a verdict on what they know.
+    # An observation about this session, not a verdict on what they know.
     weak_concepts: list[str] = Field(default_factory=list)
     next_due_earliest: datetime | None = None
     next_due_latest: datetime | None = None
@@ -761,12 +561,7 @@ class ReviewSessionSummary(BaseModel):
 
 
 class AssetRequest(BaseModel):
-    """Ask for one study asset.
-
-    On demand, never in bulk. Generating a brief, a summary, a revision note
-    and three worked examples for every topic in a course produces a great deal
-    of content nobody asked for and pays for all of it.
-    """
+    """Ask for one study asset."""
 
     student_uuid: UUID | None = None
     course_uuid: UUID
@@ -782,16 +577,13 @@ class AssetRequest(BaseModel):
     sibling_topic_titles: list[str] = Field(default_factory=list)
 
     source_scope: SourceScope = SourceScope.COURSE_MATERIALS_ONLY
-    # Inputs a revision note may prioritise from. Supplied by Laravel and by
-    # later phases; Phase 6 uses them to order what it shows and computes no
-    # mastery of its own from them.
+    # Used to order what is shown; Phase 6 computes no mastery of its own.
     weak_topic_titles: list[str] = Field(default_factory=list)
     due_topic_titles: list[str] = Field(default_factory=list)
     misconception_codes: list[str] = Field(default_factory=list)
     assessment_note: str = ""
 
-    # A previously generated asset. When its key still matches, it is returned
-    # unchanged rather than regenerated.
+    # Returned unchanged rather than regenerated when its key still matches.
     cached: StudyAsset | None = None
     correlation_id: str | None = None
 
@@ -806,17 +598,7 @@ class AssetSection(BaseModel):
 
 
 class StudyAsset(BaseModel):
-    """A generated study asset.
-
-    One type with sections rather than five parallel models, because every one
-    of them is "a title, some labelled prose, and the evidence behind each
-    part", and five near-identical models would drift apart at the first
-    change.
-
-    `asset_key` is what makes reuse safe: same topic version, same sources,
-    same generation policy means the same asset, and regenerating it would
-    spend tokens to produce the same words.
-    """
+    """A generated study asset."""
 
     uuid: UUID = Field(default_factory=uuid4)
     asset_type: AssetType
@@ -862,12 +644,7 @@ class AssetResult(BaseModel):
 
 
 class RevalidationRequest(BaseModel):
-    """Re-check existing cards against the material as it stands now.
-
-    `active_chunk_uuids` is what Laravel still has indexed. Passing it rather
-    than having the service infer deletion keeps one system of record for what
-    exists.
-    """
+    """Re-check existing cards against the material as it stands now."""
 
     course_uuid: UUID
     topic_uuid: UUID | None = None
@@ -876,8 +653,7 @@ class RevalidationRequest(BaseModel):
     important_concepts: list[str] = Field(default_factory=list)
 
     cards: list[Flashcard] = Field(default_factory=list)
-    # None means "do not check deletion", which is different from an empty list
-    # meaning "nothing is indexed any more".
+    # None means "do not check deletion"; an empty list means "nothing indexed".
     active_chunk_uuids: list[UUID] | None = None
     topic_excluded: bool = False
     correlation_id: str | None = None
@@ -893,7 +669,6 @@ class CardRevalidation(BaseModel):
     removed_source_count: int = 0
     reasons: list[RejectionReason] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-    # Set when regeneration would have changed a card the student has edited.
     # The proposal is offered; the student's version is never overwritten.
     superseding_candidate: FlashcardCandidate | None = None
 
@@ -923,12 +698,7 @@ class RevalidationResult(BaseModel):
 
 
 class PersonalCardRequest(BaseModel):
-    """A card the student wrote themselves.
-
-    Accepted with no sources and no pretence of having any. A personal card is
-    a legitimate study aid and it is not evidence about what the course
-    teaches, so it is labelled rather than quietly promoted.
-    """
+    """A card the student wrote themselves."""
 
     student_uuid: UUID
     course_uuid: UUID | None = None

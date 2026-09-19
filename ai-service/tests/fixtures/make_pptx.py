@@ -1,7 +1,4 @@
-"""Generate the PPTX fixtures the extraction tests run against.
-
-Real decks rather than mocks. Run: python -m tests.fixtures.make_pptx
-"""
+"""Generate the PPTX fixtures the extraction tests run against."""
 
 from __future__ import annotations
 
@@ -54,11 +51,7 @@ def make_lecture_deck() -> None:
 
 
 def make_out_of_order_deck() -> None:
-    """Shapes added bottom-first, as happens when a deck is edited over a term.
-
-    The file stores shapes in creation order. A reader sees them top to bottom.
-    Extraction must follow the reader, not the file.
-    """
+    """Shapes added bottom-first, as happens when a deck is edited over a term."""
     presentation = Presentation()
     slide = presentation.slides.add_slide(presentation.slide_layouts[BLANK])
 
@@ -78,13 +71,7 @@ def make_out_of_order_deck() -> None:
 
 
 def make_designed_deck() -> None:
-    """A deck built the way real designed decks are.
-
-    The title sits in a plain text box rather than a title placeholder, and
-    every slide carries a slide-number placeholder. Both are common in decks
-    made from a template, and both defeat naive extraction: the title goes
-    undetected and the page number is pulled in as though it were content.
-    """
+    """A deck built the way real designed decks are."""
     presentation = Presentation()
     for number, (title, body) in enumerate(
         [
@@ -131,11 +118,7 @@ def make_table_deck() -> None:
 
 
 def make_partial_deck() -> None:
-    """Readable slides either side of image-only slides.
-
-    The empty slides stand in for the diagram-only slides every real deck has.
-    They must be reported as gaps, not silently skipped.
-    """
+    """Readable slides either side of image-only slides."""
     presentation = Presentation()
     _add(presentation, TITLE_AND_BODY, "Readable Opening", "This slide has content.")
     presentation.slides.add_slide(presentation.slide_layouts[BLANK])

@@ -1,20 +1,4 @@
-"""Indexing pipeline.
-
-Turns source units into persisted, searchable chunks:
-
-    Source units -> chunks -> embeddings -> lexical vectors -> ready
-
-Two properties matter more than throughput here.
-
-**Idempotency.** Re-running an index for the same material at the same versions
-supersedes the previous one rather than adding a second set of chunks. Without
-that, a reprocessed document would appear twice in retrieval as if it were two
-independent sources agreeing with each other.
-
-**Honest partial states.** If some chunks embed and others do not, the index is
-PARTIAL and the un-embedded chunks are still lexically searchable. Reporting
-READY would claim coverage the index does not have.
-"""
+"""Indexing pipeline."""
 
 from __future__ import annotations
 
@@ -42,8 +26,7 @@ from app.retrieval.models import (
 
 logger = structlog.get_logger(__name__)
 
-# Batch size for embedding calls. Large enough to amortise request overhead,
-# small enough that one provider failure does not lose a whole document.
+# Large enough to amortise overhead, small enough that one failure is cheap.
 EMBEDDING_BATCH_SIZE = 64
 
 
@@ -72,11 +55,7 @@ class IndexingResult:
 def _supersede_existing(
     session: Session, course_uuid: UUID, material_uuid: UUID
 ) -> None:
-    """Retire any previous index for this material.
-
-    Chunks are marked superseded rather than deleted so an answer given earlier
-    can still be explained, but only active chunks are ever searched.
-    """
+    """Retire any previous index for this material."""
     session.execute(
         update(RetrievalChunk)
         .where(
@@ -104,11 +83,7 @@ def find_reusable_index(
     file_hash: str,
     embedding_model: str,
 ) -> RetrievalIndex | None:
-    """An existing ready index for identical input at identical versions.
-
-    This is what makes reindexing idempotent: the same file, chunked and
-    embedded the same way, needs no work.
-    """
+    """An existing ready index for identical input at identical versions."""
     return session.scalars(
         select(RetrievalIndex).where(
             RetrievalIndex.course_uuid == course_uuid,
@@ -158,8 +133,7 @@ def _persist_chunks(
     session.add_all(rows)
     session.flush()
 
-    # Built in Postgres rather than Python so the same analyser is used for
-    # indexing and querying; a mismatch would silently break lexical recall.
+    # Same analyser for indexing and querying; a mismatch breaks lexical recall.
     session.execute(
         text(
             "UPDATE retrieval_chunks "
@@ -176,11 +150,7 @@ def _embed_chunks(
     chunks: list[RetrievalChunk],
     provider: EmbeddingProvider,
 ) -> int:
-    """Embed chunks in batches, tolerating partial failure.
-
-    A failed batch leaves those chunks without vectors; they remain lexically
-    searchable, and the index reports PARTIAL rather than claiming readiness.
-    """
+    """Embed chunks in batches, tolerating partial failure."""
     embedded = 0
     for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
         batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
@@ -212,11 +182,7 @@ def index_material(
     provider: EmbeddingProvider | None = None,
     force: bool = False,
 ) -> IndexingResult:
-    """Build the retrieval index for one processed material.
-
-    Returns without work when an identical index already exists, unless `force`
-    is set, which is how reprocessing after an extractor change is requested.
-    """
+    """Build the retrieval index for one processed material."""
     started = time.perf_counter()
     provider = provider or get_embedding_provider()
 
@@ -273,8 +239,7 @@ def index_material(
 
     index.chunk_count = len(chunks)
     index.embedded_count = embedded
-    # PARTIAL is honest: lexical search still works over un-embedded chunks,
-    # but semantic recall is incomplete and the index says so.
+    # Lexical search still works; semantic recall is incomplete and says so.
     index.state = (
         IndexState.READY.value if embedded == len(chunks) else IndexState.PARTIAL.value
     )
@@ -297,11 +262,7 @@ def index_material(
 def invalidate_material(
     session: Session, course_uuid: UUID, material_uuid: UUID
 ) -> int:
-    """Remove a material from active retrieval after deletion or replacement.
-
-    Chunks are marked deleted rather than dropped, so audit trails survive, but
-    they stop participating in search immediately rather than awaiting cleanup.
-    """
+    """Remove a material from active retrieval after deletion or replacement."""
     result = session.execute(
         update(RetrievalChunk)
         .where(

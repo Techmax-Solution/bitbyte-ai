@@ -1,18 +1,4 @@
-"""Whole students, simulated over weeks.
-
-The engine tests check one property at a time. These check that a plausible
-history produces a sensible conclusion end to end - which is a different
-question, because a model can satisfy every individual rule and still reach
-absurd verdicts when the rules combine.
-
-Each scenario is one of the ten in the specification, built from evidence
-shaped the way a real student would generate it, and asserted on the whole
-outcome: the state, the confidence, and what the system decides to suggest.
-
-The recurring theme is that **the same accuracy means different things**.
-Scenario A and Scenario D both answer everything correctly. One of them has
-demonstrated understanding and the other has demonstrated an afternoon.
-"""
+"""Whole students, simulated over weeks."""
 
 from __future__ import annotations
 
@@ -58,11 +44,7 @@ def types(signals):
 
 
 def test_scenario_a_ten_easy_answers_in_one_sitting():
-    """Mastery improves; nothing about it looks durable.
-
-    The evidence is a good afternoon, and the system should say so rather than
-    mistaking volume for breadth.
-    """
+    """Mastery improves; nothing about it looks durable."""
     snapshot = mastery(rapid_easy_success(count=10))
 
     assert snapshot.state is MasteryState.DEVELOPING
@@ -71,8 +53,7 @@ def test_scenario_a_ten_easy_answers_in_one_sitting():
 
 
 def test_scenario_a_asks_for_more_evidence_rather_than_more_teaching():
-    """The student may already know this. Testing that is cheaper than
-    re-teaching it."""
+    """The student may already know this."""
     snapshot = mastery(rapid_easy_success(count=10))
 
     assert SignalType.TEACH_FOUNDATION not in types(signals_for(snapshot))
@@ -105,11 +86,7 @@ def test_scenario_b_reaches_secure_without_reaching_strong():
 
 
 def test_scenario_c_high_accuracy_after_hints_is_not_high_mastery():
-    """Accuracy near 90%, independence low.
-
-    Treating this as equivalent to unaided success would tell a student they
-    have something they do not yet have.
-    """
+    """Accuracy near 90%, independence low."""
     snapshot = mastery(hint_dependent_success())
 
     assert snapshot.state not in {MasteryState.SECURE, MasteryState.STRONG}
@@ -119,8 +96,7 @@ def test_scenario_c_high_accuracy_after_hints_is_not_high_mastery():
 
 
 def test_scenario_c_still_credits_the_work_that_was_done():
-    """Hinted success is success. Discarding it would teach a student not to
-    ask for help."""
+    """Hinted success is success."""
     snapshot = mastery(hint_dependent_success())
 
     assert snapshot.state is not MasteryState.NOT_ENOUGH_EVIDENCE
@@ -159,8 +135,7 @@ def test_scenario_d_suggests_harder_work_rather_than_repetition():
 
 
 def test_scenario_e_a_good_history_with_recent_failures_declines_gradually():
-    """Not a collapse. Months of evidence are not undone by a bad week - and a
-    bad week is not nothing either."""
+    """Not a collapse."""
     snapshot = mastery(
         strong_then_declining(), previous_state=MasteryState.STRONG
     )
@@ -170,11 +145,7 @@ def test_scenario_e_a_good_history_with_recent_failures_declines_gradually():
 
 
 def test_scenario_e_explains_the_decline_without_describing_the_student():
-    """"Recent evidence was weaker" is a fact about answers.
-
-    "You are getting worse" is a judgement about a person, and not one this
-    model is entitled to make.
-    """
+    """"Recent evidence was weaker" is a fact about answers."""
     snapshot = mastery(
         strong_then_declining(), previous_state=MasteryState.STRONG
     )
@@ -196,8 +167,7 @@ def test_scenario_f_an_untouched_topic_says_nothing_rather_than_zero():
 
 
 def test_scenario_f_a_cold_start_does_not_assume_weakness():
-    """The planner's course sequence decides what happens next, not an
-    assumption that an unassessed topic is a weak one."""
+    """The planner's course sequence decides what happens next, not an"""
     snapshot = mastery([])
     suggested = types(signals_for(snapshot))
 
@@ -321,11 +291,7 @@ def test_scenario_j_reports_the_resolution_as_a_reason():
 
 
 def test_strong_recall_without_application_asks_for_transfer_not_reteaching():
-    """A common shape that deserves its own response.
-
-    Sending this student back through the basics would waste their time and
-    tell them something untrue about what they know.
-    """
+    """A common shape that deserves its own response."""
     snapshot = mastery(
         normalised(
             *[
@@ -395,11 +361,7 @@ def test_a_weak_prerequisite_is_named_instead_of_the_topic_that_exposed_it():
 
 
 def test_an_inferred_prerequisite_pushes_less_hard_than_a_stated_one():
-    """A guess should move a plan less than a fact.
-
-    The course map records how each dependency was established, and that
-    difference has to survive into the recommendation.
-    """
+    """A guess should move a plan less than a fact."""
     prerequisite_uuid = uuid4()
     weak = estimate(
         normalised(*[quiz_event(correct=False, days_ago=d) for d in (6, 4, 2)]),
@@ -441,12 +403,7 @@ def context(**kwargs) -> TopicContext:
 
 
 def test_a_rebuild_reproduces_what_an_incremental_update_produced():
-    """Mandatory, and easy to lose.
-
-    The tempting optimisation is to fold new evidence into an existing score
-    without revisiting the old, and it breaks immediately: recency weighting
-    means yesterday's evidence is worth something different today.
-    """
+    """Mandatory, and easy to lose."""
     events = [
         quiz_event(correct=True, days_ago=10, skill_type="application"),
         quiz_event(correct=False, days_ago=6),
@@ -479,8 +436,7 @@ def test_a_first_estimate_is_reported_but_an_empty_one_is_not():
 
 
 def test_one_flashcard_does_not_trigger_a_replan():
-    """Replanning is expensive and unsettling when it happens for no reason a
-    student can perceive."""
+    """Replanning is expensive and unsettling when it happens for no reason a"""
     previous = recalculate(
         [quiz_event(correct=True, days_ago=d) for d in (6, 4, 2)],
         context(),
@@ -529,11 +485,7 @@ def sustained_mastery_events():
 
 
 def test_the_planner_feedback_fills_fields_phase_four_already_declares():
-    """Phase 4 was built to accept mastery before Phase 8 existed.
-
-    Filling its existing fields rather than inventing a new shape is what keeps
-    there being one contract.
-    """
+    """Phase 4 was built to accept mastery before Phase 8 existed."""
     from app.planning.schemas import TopicSnapshot
 
     result = recalculate(
@@ -558,8 +510,7 @@ def test_the_planner_feedback_fills_fields_phase_four_already_declares():
 
 
 def test_a_course_summary_counts_topics_rather_than_averaging_them():
-    """Averaging lets two well-known topics hide four nobody has been asked
-    about, and produces something that reads as a grade."""
+    """Averaging lets two well-known topics hide four nobody has been asked"""
     snapshots = [
         estimate(sustained_mastery(), uuid4(), STUDENT, COURSE, now=BASE_TIME),
         estimate(rapid_easy_success(), uuid4(), STUDENT, COURSE, now=BASE_TIME),

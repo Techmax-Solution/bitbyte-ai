@@ -1,15 +1,4 @@
-"""The twelve properties that must hold for every question, always.
-
-The rest of the Phase 7 tests describe behaviour with examples. These describe
-the things no example is allowed to violate, and they are swept across the whole
-golden dataset rather than asserted about one fixture, because a property that
-holds for the case somebody remembered is not a property.
-
-The principle underneath all of them: **a question must not affect learning
-evidence unless the question itself is valid.** Everything a student is told
-they know rests on questions that were worth asking, and there is no way to
-notice a course's worth of quiet exceptions after the fact.
-"""
+"""The twelve properties that must hold for every question, always."""
 
 from __future__ import annotations
 
@@ -60,10 +49,7 @@ from tests.assessment_fixtures import (
     true_false_question,
 )
 
-# Names that would mean this phase had started judging what a student knows.
-# Matched against whole name parts rather than substrings, so that
-# `ungraded_question_count` - a count of answers nobody could mark - is not
-# mistaken for a grade.
+# Matched on whole name parts, so `ungraded_question_count` is not a grade.
 MASTERY_WORDS = frozenset(
     {
         "mastery",
@@ -83,9 +69,7 @@ def judges_the_student(field_names) -> set[str]:
         name for name in field_names if MASTERY_WORDS & set(name.split("_"))
     }
 
-# Every question the golden dataset can produce, generated once and reused. A
-# sweep over real output rather than over hand-written fixtures is the only way
-# these properties mean anything.
+# A sweep over real output is the only way these properties mean anything.
 ALL_RESULTS: list[tuple[str, QuizGenerationResult]] = []
 ALL_QUESTIONS: list[Question] = []
 
@@ -110,13 +94,7 @@ def quiz_of(*questions: Question, **kwargs) -> Quiz:
 
 
 def test_the_sweep_actually_produced_questions():
-    """Guards the invariants below from passing vacuously.
-
-    PARTIAL rather than GENERATED throughout, and that is the right outcome:
-    the blueprint asks for more questions than these short passages can
-    support, and the shortfall comes back as a shortfall. Six good questions
-    beat ten with four invented.
-    """
+    """Guards the invariants below from passing vacuously."""
     assert len(ALL_QUESTIONS) >= 5
     assert any(
         r.status in {GenerationStatus.GENERATED, GenerationStatus.PARTIAL}
@@ -159,8 +137,7 @@ def test_invariant_two_a_delivered_question_passed_the_gate(question):
 
 
 def test_invariant_two_a_validated_status_alone_is_not_enough():
-    """Status and sources both, because either alone is how an unsourced
-    question reaches somebody's quiz."""
+    """Status and sources both, because either alone is how an unsourced"""
     unsourced = short_answer_question().model_copy(update={"source_refs": []})
 
     assert unsourced.validity_status is QuestionValidity.VALIDATED
@@ -276,11 +253,7 @@ def test_invariant_four_no_deterministic_question_can_ever_need_a_model(question
 
 
 def test_invariant_four_marking_reaches_for_no_provider_at_all(monkeypatch):
-    """Asserted by breaking both provider factories.
-
-    A change that quietly routed marking through a model would cost a request
-    per answer and make a disputed mark impossible to explain.
-    """
+    """Asserted by breaking both provider factories."""
     import app.providers.embeddings as embeddings
     import app.providers.generation as generation
 
@@ -445,8 +418,7 @@ def test_invariant_six_an_event_summary_counts_rather_than_scores():
 
 @pytest.mark.parametrize("question", ALL_QUESTIONS, ids=lambda q: q.question_type.value)
 def test_invariant_seven_an_event_carries_everything_phase_eight_needs(question):
-    """Without the metadata, a hard application question answered unaided and a
-    recall item on a badly-read page are the same number."""
+    """Without the metadata, a hard application question answered unaided and a"""
     snapshot = start_attempt(quiz_of(question))
     submission = AnswerSubmission(
         attempt_uuid=snapshot.attempt_uuid,
@@ -619,11 +591,7 @@ def test_invariant_ten_an_instruction_in_an_answer_earns_no_marks():
 
 
 def test_invariant_ten_no_answer_text_is_echoed_into_feedback():
-    """Feedback is about the answer, never a repetition of it.
-
-    Echoing it back is how an instruction in a student's answer ends up in
-    something another system reads.
-    """
+    """Feedback is about the answer, never a repetition of it."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -654,8 +622,7 @@ def test_invariant_eleven_every_dataset_entry_returns_a_named_status(label, gene
 
 
 def test_invariant_eleven_a_slide_with_one_word_generates_nothing():
-    """The failure every earlier phase exists to prevent is generating it
-    anyway from general knowledge."""
+    """The failure every earlier phase exists to prevent is generating it"""
     entry = dict((label, r) for label, r in ALL_RESULTS)["sparse slide"]
 
     assert entry.status is not GenerationStatus.GENERATED
@@ -791,11 +758,7 @@ def test_no_two_options_in_one_question_say_the_same_thing(question):
 
 
 def test_revalidating_an_unchanged_question_reaches_the_same_verdict():
-    """The gate is deterministic.
-
-    A question that passes today and fails tomorrow on identical input would
-    make every stored verdict unexplainable.
-    """
+    """The gate is deterministic."""
     subject = topic("INNER JOIN")
     sources = {result(INNER_JOIN).chunk_uuid: INNER_JOIN}
     candidates = [

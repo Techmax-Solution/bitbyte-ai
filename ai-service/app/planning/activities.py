@@ -1,23 +1,4 @@
-"""Candidate activities.
-
-Turning "this topic matters" into "here is something to do about it".
-
-The decision that carries the most weight is the first one: a topic in the
-course but with no material teaching it does **not** become a lesson. Phases 1
-to 3 exist to stop the service asserting things no document supports, and
-scheduling an AI lesson for a topic whose coverage is `missing` would undo all
-of it at the last step — the student would receive generated content with no
-source behind it, in the one place they are least equipped to notice.
-
-So that case produces a coverage recovery action: add material for this topic.
-It costs the student a couple of minutes, it is never counted as study time,
-and it is marked so nothing downstream mistakes it for learning. "We cannot
-teach this yet" is a useful thing to say. Pretending otherwise is not.
-
-Everything else follows from what the student's state actually is: unmet
-prerequisites send them back before forward, due retrieval outranks first
-teaching, thin coverage is offered as review rather than as a full lesson.
-"""
+"""Candidate activities."""
 
 from __future__ import annotations
 
@@ -41,8 +22,7 @@ from app.planning.scoring import (
 
 logger = structlog.get_logger(__name__)
 
-# Mastery states where the topic has been met before, so review is the right
-# shape of work rather than first teaching.
+# Met before, so review is the right shape of work rather than first teaching.
 _ALREADY_MET = {
     MasteryState.DEVELOPING,
     MasteryState.SECURE,
@@ -53,14 +33,7 @@ _ALREADY_MET = {
 def choose_activity_type(
     context: TopicContext, policy: PlanningPolicy | None = None
 ) -> ActivityType:
-    """What kind of work this topic needs next.
-
-    Ordered by what would be wasted by getting it wrong. Teaching from material
-    that does not exist is the worst outcome, so it is checked first; teaching
-    something whose foundation is missing is next; after that the choice is
-    between revisiting and first learning, where a wrong guess costs a
-    mismatched session rather than a false claim.
-    """
+    """What kind of work this topic needs next."""
     active = policy or get_policy()
     topic = context.topic
 
@@ -68,8 +41,7 @@ def choose_activity_type(
     if not active.coverage.is_teachable(topic.coverage_status):
         return ActivityType.COVERAGE_RECOVERY
 
-    # Due review comes before new ground. Knowledge already built is cheap to
-    # keep and expensive to rebuild.
+    # Knowledge already built is cheap to keep and expensive to rebuild.
     if topic.retrieval_due:
         return (
             ActivityType.FLASHCARD_REVIEW
@@ -77,8 +49,7 @@ def choose_activity_type(
             else ActivityType.REVIEW_TOPIC
         )
 
-    # Shoring up a foundation others depend on. Distinct from first teaching:
-    # the student has met this before and what it holds up needs it solid.
+    # Distinct from first teaching: what it holds up needs it solid.
     if context.blocks and topic.mastery_state is MasteryState.DEVELOPING:
         return ActivityType.PREREQUISITE_REVIEW
 
@@ -92,9 +63,7 @@ def choose_activity_type(
             else ActivityType.REVIEW_TOPIC
         )
 
-    # Thin but usable material supports a review, not a full lesson. Offering
-    # twenty-five minutes of teaching over three paragraphs wastes the time and
-    # tells the student the material is better than it is.
+    # Twenty-five minutes over three paragraphs oversells the material.
     if topic.coverage_status in active.coverage.thin:
         return ActivityType.REVIEW_TOPIC
 
@@ -106,18 +75,12 @@ def estimate_minutes(
     context: TopicContext,
     policy: PlanningPolicy | None = None,
 ) -> int:
-    """How long this should take.
-
-    A policy default adjusted for what is known about the student and the
-    topic. Kept as a function rather than a constant so that real completion
-    data can calibrate it later without changing anything that calls it.
-    """
+    """How long this should take."""
     active = policy or get_policy()
     duration = active.duration
     minutes = duration.for_activity(activity_type.value)
 
-    # A topic already partly known needs less time than one met for the first
-    # time.
+    # Partly known needs less time than met for the first time.
     if context.topic.mastery_state is MasteryState.STRONG:
         minutes = int(minutes * 0.6)
     elif context.topic.mastery_state is MasteryState.SECURE:
@@ -164,19 +127,14 @@ def build_activity(
     if is_recovery and ReasonCode.NO_COVERAGE not in reason_codes:
         reason_codes.append(ReasonCode.NO_COVERAGE)
 
-    # The sequence signal fires on any unlearned topic, but "next new topic" is
-    # only true when the work really is first teaching. Leaving it on a review
-    # or on a request for material describes the activity wrongly to the
-    # student, which is the one thing reason codes cannot afford to do.
+    # "Next new topic" is only true when the work really is first teaching.
     if activity_type is not ActivityType.LEARN_NEW_TOPIC:
         reason_codes = [
             r for r in reason_codes if r is not ReasonCode.PLANNED_NEW_TOPIC
         ]
 
     if not reason_codes:
-        # Every selected activity must carry at least one reason. A topic that
-        # reached this point purely on sequence is still explainable, and
-        # saying so is better than returning an unexplained recommendation.
+        # A topic reaching here purely on sequence is still explainable.
         reason_codes.append(ReasonCode.PLANNED_NEW_TOPIC)
 
     return PlannedActivity(
@@ -202,12 +160,7 @@ def generate_candidates(
     today,
     policy: PlanningPolicy | None = None,
 ) -> list[PlannedActivity]:
-    """Every activity worth considering today, best first.
-
-    Archived and paused courses are excluded here rather than filtered later,
-    so nothing downstream has to remember to. Excluded courses named by the
-    student are dropped for the same reason.
-    """
+    """Every activity worth considering today, best first."""
     from app.planning.scoring import build_contexts, score_topic
 
     active = policy or get_policy()
@@ -223,14 +176,8 @@ def generate_candidates(
 
         contexts = build_contexts(course, today, active)
         for context in contexts.values():
-            # A topic whose foundation is missing is not offered today. Its
-            # unmet prerequisite is a candidate in this same course and carries
-            # a bonus for what it blocks, so it gets studied first and this
-            # topic returns once it is no longer blocked.
-            #
-            # Offering both would put the advanced topic in tonight's session
-            # ahead of the thing it depends on, which is precisely the evening
-            # of confusion the dependency graph exists to prevent.
+            # Its unmet prerequisite is a candidate here too and is studied first.
+            # Offering both puts the advanced topic ahead of what it depends on.
             if context.is_blocked:
                 blocked_out += 1
                 continue

@@ -1,24 +1,4 @@
-"""Tutor endpoints.
-
-Internal only: Laravel calls these, the frontend never does.
-
-These are **synchronous**, unlike the job-based routes for document processing
-and course maps. A student waiting for the next line of a lesson cannot wait
-for a queue round trip, and a tutor reply that arrives by callback is not a
-tutor. The work behind each call is one retrieval and one bounded generation,
-which is the right latency budget for a request/response endpoint.
-
-Session state travels in every request and comes back in every response. The
-service stores nothing: Laravel owns the session, the progress, the answers and
-the completion, exactly as it owns the planning snapshot in Phase 4. A caller
-should persist `session_state` from each response and send it back on the next
-call, which is all that pause, resume and recovery from a dropped connection
-require.
-
-Insufficient evidence returns 200 with `blocked` populated. It is a correct
-product outcome describing a real state of somebody's course, not a failure,
-and modelling it as an error would push callers toward retrying or hiding it.
-"""
+"""Tutor endpoints."""
 
 from uuid import UUID
 
@@ -49,13 +29,7 @@ router = APIRouter(prefix="/tutor", tags=["tutor"])
 
 
 class SessionContextRequest(BaseModel):
-    """The session, plus the confirmed topic it is teaching.
-
-    The topic is sent rather than looked up for the same reason the planning
-    snapshot is: the confirmed map is Laravel's, and a lesson built from this
-    service's own idea of the topic would ignore every edit the student made
-    to it.
-    """
+    """The session, plus the confirmed topic it is teaching."""
 
     session_state: LearningSessionState
     topic: ConfirmedTopicContext
@@ -81,12 +55,7 @@ class CompleteRequest(SessionContextRequest):
 
 
 class ReportRequest(BaseModel):
-    """A student's complaint about generated content.
-
-    Laravel owns the report record. What comes back is the trace context needed
-    to investigate it, because a report about a wrong explanation is unusable
-    without knowing which sources, prompt version and model produced it.
-    """
+    """A student's complaint about generated content."""
 
     session_state: LearningSessionState
     category: ReportCategory
@@ -108,12 +77,7 @@ def _evidence(request: SessionContextRequest):
 
 
 def _guard(call):
-    """Turn generation faults into structured, retryable errors.
-
-    A provider outage is a 503 with a retryable code, never a lost session: the
-    state is Laravel's and was never held here, so the same request succeeds
-    once the provider returns.
-    """
+    """Turn generation faults into structured, retryable errors."""
     try:
         return call()
     except StepAlreadyCompleted as exc:
@@ -134,13 +98,7 @@ def _guard(call):
 
 @router.post("/sessions/start", dependencies=[Depends(require_internal_auth)])
 async def start(request: SessionStartRequest) -> SessionStartResult:
-    """Open a guided lesson for one planned mission activity.
-
-    A topic the uploaded materials cannot teach returns 200 with `blocked`
-    naming the reason and the recovery actions. That is the honest outcome, and
-    generating the lesson anyway from general knowledge is the failure every
-    phase before this one exists to prevent.
-    """
+    """Open a guided lesson for one planned mission activity."""
     with session_scope() as db:
         return _guard(
             lambda: tutor_session.start_session_from_db(db, request)
@@ -149,11 +107,7 @@ async def start(request: SessionStartRequest) -> SessionStartResult:
 
 @router.post("/sessions/step", dependencies=[Depends(require_internal_auth)])
 async def current_step(request: SessionContextRequest) -> StepResult:
-    """Generate the step the session is currently on.
-
-    Safe to call again after a refresh: a completed step is never regenerated,
-    so what the student already answered cannot change underneath them.
-    """
+    """Generate the step the session is currently on."""
     evidence = _evidence(request)
     return _guard(
         lambda: tutor_session.current_step_content(
@@ -167,12 +121,7 @@ async def current_step(request: SessionContextRequest) -> StepResult:
 
 @router.post("/sessions/continue", dependencies=[Depends(require_internal_auth)])
 async def continue_step(request: SessionContextRequest) -> StepResult:
-    """Mark a read-only step done and move on.
-
-    The evidence event this produces carries strength `none`. Reading an
-    explanation and pressing Continue is a normal thing to do and says nothing
-    about whether it was understood.
-    """
+    """Mark a read-only step done and move on."""
     evidence = _evidence(request)
     return _guard(
         lambda: tutor_session.advance_passive_step(
@@ -186,12 +135,7 @@ async def continue_step(request: SessionContextRequest) -> StepResult:
 
 @router.post("/sessions/respond", dependencies=[Depends(require_internal_auth)])
 async def respond(request: AnswerRequest) -> ResponseResult:
-    """Judge an answer and decide what happens next.
-
-    Returns the evaluation, the branch, any hint earned, the next content and
-    the evidence the exchange produced - one decision in one response, because
-    a caller applying half of it usually drops the hint.
-    """
+    """Judge an answer and decide what happens next."""
     evidence = _evidence(request)
     try:
         return _guard(
@@ -212,13 +156,7 @@ async def respond(request: AnswerRequest) -> ResponseResult:
 
 @router.post("/sessions/ask", dependencies=[Depends(require_internal_auth)])
 async def ask(request: AskRequest) -> TutorResponse:
-    """Answer a free-form question inside the lesson.
-
-    The response echoes `course_uuid` and `topic_uuid` from the session so a
-    caller can assert they did not move. A question never changes what the
-    student is studying, and stating the context in the reply makes that
-    checkable rather than assumed.
-    """
+    """Answer a free-form question inside the lesson."""
     with session_scope() as db:
         return tutor_session.answer_question(
             db,
@@ -273,12 +211,7 @@ async def exit_partial(request: SessionContextRequest) -> SessionStateResponse:
 
 @router.post("/sessions/resume", dependencies=[Depends(require_internal_auth)])
 async def resume(request: SessionContextRequest) -> StepResult:
-    """Pick up at the step the student stopped on.
-
-    Earlier steps are not regenerated, and the hint level and attempt count
-    they had reached are carried through, so a resumed question does not
-    quietly become an easier one.
-    """
+    """Pick up at the step the student stopped on."""
     evidence = _evidence(request)
     return _guard(
         lambda: tutor_session.resume_session(
@@ -292,11 +225,7 @@ async def resume(request: SessionContextRequest) -> StepResult:
 
 @router.post("/sessions/complete", dependencies=[Depends(require_internal_auth)])
 async def complete(request: CompleteRequest) -> SessionCompletion:
-    """Close the session and report what happened.
-
-    No mastery, no score. Laravel updates the mission activity from this;
-    Phase 8 draws conclusions from the evidence events.
-    """
+    """Close the session and report what happened."""
     evidence = _evidence(request)
     return tutor_session.complete_session(request.session_state, evidence)
 

@@ -1,34 +1,4 @@
-"""Topic identity across regenerations.
-
-The failure this exists to prevent: a student renames "Database Normalization"
-to "Normalization", new material arrives, the map is regenerated, and the AI
-silently puts its own title back. The student then stops trusting anything they
-edited, which costs more than the map was ever worth.
-
-So a title cannot be the identity, because the title is exactly what the student
-changes. Four ways of recognising a topic, tried strongest first:
-
-**origin_key** - a stable key the service assigns and Laravel returns. Survives
-any rename, and is the only route that always works.
-
-**evidence fingerprints** - the places a topic was found, as
-`material:locator_type:locator`. These survive reprocessing, which source unit
-UUIDs do not: a UUID is minted per extraction run, so a reprocessed material
-changes every one of them while the pages stay where they were.
-
-**source unit UUIDs** - the weaker version of the same idea, kept because
-Laravel already stores them and it works right up until a material is
-reprocessed.
-
-**normalised title** - last resort, using the aggressive key. Recognising the
-student's topic is the goal here, so folding spelling and qualifiers is right,
-which is the opposite of the conservative rule used when combining candidates
-within a single proposal.
-
-A confirmed topic claims at most one proposed topic. Without that, a weak title
-match and a strong key match could both attach to the same confirmed entry and
-the map would grow a duplicate of something the student already named.
-"""
+"""Topic identity across regenerations."""
 
 from __future__ import annotations
 
@@ -120,12 +90,7 @@ def _score(
 def match_topics(
     proposed: list[ProposedTopic], confirmed: ConfirmedMap
 ) -> dict[str, TopicMatch]:
-    """Pair proposed topics with the confirmed topics they already are.
-
-    Returned by proposed topic origin key. Every pairing is resolved globally
-    rather than first-come: each confirmed topic keeps only its best claimant,
-    so a weak title match cannot occupy a slot that a stable key match needs.
-    """
+    """Pair proposed topics with the confirmed topics they already are."""
     scored: list[tuple[float, float, ProposedTopic, ConfirmedTopic, MatchBasis]] = []
 
     for topic in proposed:

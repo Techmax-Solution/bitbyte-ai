@@ -1,17 +1,4 @@
-"""Tutor evaluation harness.
-
-Runs the whole evaluation set through a full session and measures the result.
-
-The point of the harness is not that these particular numbers are good. It is
-that the numbers exist and are computed the same way every time, so that when a
-generation provider is wired in, the regression shows up as a number moving
-rather than as a student noticing.
-
-The two that must not move are `unsupported_claim_rate` and
-`citation_failure_rate`. Both are zero today by construction, because nothing
-in the extractive path writes a sentence a document did not contain. They are
-asserted here so the day that stops being true is the day a test fails.
-"""
+"""Tutor evaluation harness."""
 
 from __future__ import annotations
 

@@ -1,17 +1,4 @@
-"""Evidence, built the way the three emitting phases build it.
-
-These construct real `EvidenceEventProposal` objects and put them through the
-real normaliser, rather than hand-building `LearningEvidence`. That is the whole
-point: if Phase 6 changes where it records elapsed hours, or Phase 7 renames a
-skill type, these fixtures break and the mastery tests fail. Fixtures that
-bypassed normalisation would keep passing while the live path silently stopped
-reading anything.
-
-Time is explicit everywhere. `BASE_TIME` is fixed, and every event is placed
-relative to it, because the difference between "answered again five minutes
-later" and "remembered a week later" is the single most informative thing in
-this model and a fixture built on `now()` cannot express it reproducibly.
-"""
+"""Evidence, built the way the three emitting phases build it."""
 
 from __future__ import annotations
 
@@ -164,11 +151,7 @@ def flashcard_event(
     subskill: str = "",
     uuid: UUID | None = None,
 ) -> EvidenceEventProposal:
-    """One card review, as Phase 6 emits it.
-
-    `elapsed_hours` is what separates remembering from relearning, so it is a
-    first-class argument rather than something buried in a metadata dict.
-    """
+    """One card review, as Phase 6 emits it."""
     correctness = {
         "again": CorrectnessState.INCORRECT,
         "hard": CorrectnessState.PARTIALLY_CORRECT,
@@ -209,11 +192,7 @@ def normalised(*events: EvidenceEventProposal) -> list[LearningEvidence]:
 
 
 def rapid_easy_success(count: int = 10) -> list[LearningEvidence]:
-    """Scenario A: many easy questions, all correct, all in one sitting.
-
-    The score this produces is excellent and the evidence is thin: nothing here
-    shows the knowledge survived the afternoon.
-    """
+    """Scenario A: many easy questions, all correct, all in one sitting."""
     return normalised(
         *[
             quiz_event(
@@ -339,14 +318,7 @@ def inner_join_only() -> list[LearningEvidence]:
 
 
 def sustained_mastery() -> list[LearningEvidence]:
-    """Scenario D at full strength: varied application and delayed retrieval
-    over weeks, unaided throughout.
-
-    The profile that should actually reach Strong. Kept distinct from
-    `spaced_varied_success`, which is the same shape with less of it and lands
-    at Secure - the pair is what demonstrates that the top state is earned by
-    volume and breadth rather than by a high accuracy.
-    """
+    """Scenario D: varied application and delayed retrieval over weeks."""
     return normalised(
         *[
             quiz_event(

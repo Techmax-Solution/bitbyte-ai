@@ -1,25 +1,4 @@
-"""Course outline parsing.
-
-A syllabus declares what a course *covers*. That is the only place scope can
-come from, which makes this the highest-value parser in the phase and the one
-most exposed to the variety of real documents.
-
-It is deliberately a parser and nothing more. It emits strings that appear in
-the file and no others, so a bulleted list of four operations yields four topics
-while a bare heading yields one. There is no step at which a topic could be
-invented, which is what makes the sparse-content acceptance tests hold by
-construction rather than by tuning.
-
-Two shapes cover most real syllabi:
-
-    Arithmetic Operations          a heading with bulleted children
-    - Addition
-    - Subtraction
-
-    Week | Topic                   a schedule table
-    1    | Addition
-    2    | Subtraction
-"""
+"""Course outline parsing."""
 
 from __future__ import annotations
 
@@ -35,9 +14,7 @@ from app.documents.source_units import ContentType, SourceUnit
 
 logger = structlog.get_logger(__name__)
 
-# A line that carries a list marker. Broader than the extraction-layer version
-# because syllabi number things in more ways than documents bullet them:
-# "1.", "1.1", "a)", "iv." and the usual dashes all appear.
+# Broader than the extraction version: "1.", "1.1", "a)", "iv." all appear.
 _MARKER = re.compile(
     r"^(?P<indent>\s*)"
     r"(?P<marker>"
@@ -49,16 +26,14 @@ _MARKER = re.compile(
     re.IGNORECASE,
 )
 
-# A heading introducing a week or module. Captured so the label can be kept as
-# the module name while the topic keeps its own title.
+# Kept as the module name while the topic keeps its own title.
 _SECTION_LABEL = re.compile(
     r"^\s*(?P<kind>module|unit|week|part|chapter|section|lecture)\s*"
     r"(?P<number>[\dIVXLC]+)\s*[:.\-–—)]*\s*(?P<rest>.*)$",
     re.IGNORECASE,
 )
 
-# Structural furniture that names a part of the document rather than a topic.
-# These appear in almost every syllabus and are never course content.
+# In almost every syllabus, and never course content.
 _BOILERPLATE = frozenset(
     {
         # Document structure
@@ -73,8 +48,7 @@ _BOILERPLATE = frozenset(
         "timetable",
         "appendix",
         "notes",
-        # Pedagogical furniture: a section *about* the course rather than a
-        # part of its subject matter.
+        # A section about the course rather than part of its subject matter.
         "objectives",
         "learning objectives",
         "learning outcomes",
@@ -107,20 +81,14 @@ _BOILERPLATE = frozenset(
     }
 )
 
-# Longest a line can be and still plausibly name a topic. Beyond this it is
-# prose that happens to start with a dash.
+# Beyond this it is prose that happens to start with a dash.
 MAX_TITLE_CHARS = 90
 MAX_TITLE_TOKENS = 10
 
 
 @dataclass
 class ScopeItem:
-    """One topic the outline declares, with where it was found.
-
-    `depth` records nesting so subtopics can be rebuilt; `parent_path` carries
-    the headings above it so "Addition" under "Arithmetic Operations" keeps its
-    context.
-    """
+    """One topic the outline declares, with where it was found."""
 
     title: str
     depth: int = 0
@@ -151,31 +119,20 @@ def is_boilerplate(title: str) -> bool:
 
 
 def is_plausible_title(title: str) -> bool:
-    """Whether a line could be a topic name rather than prose.
-
-    Shape only. A sentence is not a topic, and neither is a paragraph that
-    happens to be short.
-    """
+    """Whether a line could be a topic name rather than prose."""
     text = title.strip()
     if not text or len(text) > MAX_TITLE_CHARS:
         return False
     if len(text.split()) > MAX_TITLE_TOKENS:
         return False
-    # Sentence-final punctuation means prose. A trailing colon is fine, since
-    # syllabi write "Topics:" as a heading.
+    # A trailing colon is fine: syllabi write "Topics:" as a heading.
     if text.endswith((".", "!", "?", ";")):
         return False
     return any(character.isalpha() for character in text)
 
 
 def evidence_fingerprint(unit: SourceUnit) -> str:
-    """A stable identifier for a source unit across reprocessing.
-
-    Source unit UUIDs are regenerated on every extraction run, so they cannot
-    link a topic to its evidence once a material is reprocessed. Material plus
-    locator survives, because it describes a place in the document rather than
-    an object in this run.
-    """
+    """A stable identifier for a source unit across reprocessing."""
     return f"{unit.material_uuid}:{unit.locator_type.value}:{unit.locator_value}"
 
 
@@ -189,12 +146,7 @@ def _split_table_rows(text: str) -> list[list[str]]:
 
 
 def _parse_schedule_table(unit: SourceUnit, ordinal_start: int) -> list[ScopeItem]:
-    """Topics from a week/topic schedule table.
-
-    Syllabi use these constantly, and they are unambiguous: one column holds a
-    position, another holds the topic. The topic column is taken as the longest
-    cell that looks like a title, which avoids guessing at header names.
-    """
+    """Topics from a week/topic schedule table."""
     rows = _split_table_rows(unit.normalized_text)
     if len(rows) < 2:
         return []
@@ -210,8 +162,7 @@ def _parse_schedule_table(unit: SourceUnit, ordinal_start: int) -> list[ScopeIte
         ]
         if not candidates:
             continue
-        # The topic is the most substantial cell; a week number is short and
-        # numeric, so it loses on length.
+        # A week number is short and numeric, so it loses on length.
         title = max(candidates, key=len)
         if not any(c.isalpha() for c in title):
             continue
@@ -274,8 +225,7 @@ def _parse_lines(unit: SourceUnit, ordinal_start: int) -> list[ScopeItem]:
             ordinal += 1
             continue
 
-        # Not a marker. A short, non-sentence line is a heading that gives
-        # context to the markers beneath it.
+        # A short non-sentence line is a heading for the markers beneath it.
         if is_plausible_title(line) and not is_boilerplate(line):
             section = _SECTION_LABEL.match(line)
             if section:
@@ -290,11 +240,8 @@ def _parse_lines(unit: SourceUnit, ordinal_start: int) -> list[ScopeItem]:
                 heading_stack.pop()
 
             title = line.strip()
-            # A heading is itself a declared topic, not only context for the
-            # lines beneath it. A syllabus reading only "Arithmetic Operations"
-            # declares that one topic; dropping it would lose the scope
-            # entirely, while expanding it into assumed operations would invent
-            # content the document does not contain.
+            # A syllabus reading only "Arithmetic Operations" declares that one topic.
+            # Dropping it loses the scope; expanding it invents content.
             items.append(
                 ScopeItem(
                     title=strip_label(title) or title,
@@ -315,13 +262,7 @@ def _parse_lines(unit: SourceUnit, ordinal_start: int) -> list[ScopeItem]:
 
 
 def parse_outline(units: list[SourceUnit]) -> list[ScopeItem]:
-    """Extract declared topics from a course outline's source units.
-
-    Returns an empty list when nothing parses, which the caller must treat as a
-    signal rather than as "the course covers nothing". A syllabus that yields no
-    items is usually a two-column PDF that extracted badly, and silently
-    producing no scope would hide that.
-    """
+    """Extract declared topics from a course outline's source units."""
     outline_units = [
         unit for unit in units if unit.material_type is MaterialType.COURSE_OUTLINE
     ]
@@ -342,19 +283,14 @@ def parse_outline(units: list[SourceUnit]) -> list[ScopeItem]:
         "outline.parsed",
         units=len(outline_units),
         items=len(deduped),
-        # A parsed outline with no items is worth noticing: it usually means
-        # the syllabus extracted badly rather than that it declares nothing.
+        # Usually means the syllabus extracted badly, not that it declares nothing.
         empty=not deduped,
     )
     return deduped
 
 
 def _dedupe(items: list[ScopeItem]) -> list[ScopeItem]:
-    """Collapse repeated declarations, keeping the first and shallowest.
-
-    A syllabus commonly lists a topic in both a contents page and a weekly
-    breakdown. That is one declaration, not two.
-    """
+    """Collapse repeated declarations, keeping the first and shallowest."""
     seen: dict[str, ScopeItem] = {}
     for item in items:
         existing = seen.get(item.key)

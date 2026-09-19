@@ -1,22 +1,4 @@
-"""Course map proposal contract.
-
-What the AI service hands to Laravel. Every type here describes a *proposal*:
-the service analyses materials and suggests a structure, the student reviews it,
-and Laravel stores what they confirm. Nothing in this module is canonical.
-
-Two distinctions are load-bearing and must never collapse into one another:
-
-**Scope vs coverage.** Scope answers "is this topic part of the course?" and
-usually comes from a syllabus. Coverage answers "is there enough uploaded
-material to actually learn it?" and comes from the teaching materials. A
-syllabus listing Multiplication proves scope and proves nothing about coverage.
-Conflating them is how a study plan sends a student to learn a topic their
-materials do not teach.
-
-**Evidence vs inference.** Every item records whether a source states it or the
-system inferred it. An inferred module boundary is a suggestion; a heading in a
-lecturer's slides is evidence. The student is entitled to know which is which.
-"""
+"""Course map proposal contract."""
 
 from __future__ import annotations
 
@@ -28,19 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import ProvenanceType
 
-# Bumped when proposal generation changes in a way that alters output. Stored on
-# every proposal so regenerations are comparable and reruns are idempotent.
+# Stored per proposal, so regenerations are comparable and reruns idempotent.
 GENERATOR_VERSION = "1.0.0"
 
 
 class ProposalStatus(str, Enum):
-    """Where a proposal sits in the review lifecycle.
-
-    A generated map is never READY on its own. It stays NEEDS_REVIEW until a
-    student confirms it, because presenting an unreviewed AI interpretation as
-    lecturer-approved structure is exactly the trust failure this phase exists
-    to avoid.
-    """
+    """Where a proposal sits in the review lifecycle."""
 
     DRAFT = "draft"
     NEEDS_REVIEW = "needs_review"
@@ -60,13 +35,7 @@ class ScopeStatus(str, Enum):
 
 
 class CoverageStatus(str, Enum):
-    """How much usable teaching material supports a topic.
-
-    MENTION_ONLY is the state that matters most. A slide reading "Week 3:
-    Multiplication" contains the word without teaching anything, and treating
-    that as coverage is the easiest route to a confident, well-cited, useless
-    study plan.
-    """
+    """How much usable teaching material supports a topic."""
 
     STRONG = "strong"
     ADEQUATE = "adequate"
@@ -86,11 +55,7 @@ class EvidenceType(str, Enum):
 
 
 class ReviewFlag(str, Enum):
-    """Why an item is worth a student's attention.
-
-    Flags are reasons, not severities. The UI decides what to surface; the
-    service only records what it noticed.
-    """
+    """Why an item is worth a student's attention."""
 
     LOW_CONFIDENCE = "low_confidence"
     MISSING_COVERAGE = "missing_coverage"
@@ -126,11 +91,7 @@ class ChangeType(str, Enum):
 
 
 class SourceReference(BaseModel):
-    """A pointer to the evidence behind a proposed item.
-
-    Carries the source unit identifiers so a reader can be taken back to the
-    exact extracted text rather than merely the file.
-    """
+    """A pointer to the evidence behind a proposed item."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -144,12 +105,7 @@ class SourceReference(BaseModel):
 
 
 class LearningObjective(BaseModel):
-    """Something a student should be able to do after studying a topic.
-
-    `is_ai_inferred` separates a lecturer's stated outcome from a summary the
-    system derived. Presenting the latter in the lecturer's voice would
-    misrepresent the course.
-    """
+    """Something a student should be able to do after studying a topic."""
 
     text: str
     is_ai_inferred: bool = False
@@ -193,9 +149,7 @@ class ProposedTopic(BaseModel):
     parent_topic_uuid: UUID | None = None
 
     title: str
-    # Stable identity that survives renaming. Laravel must round-trip this on
-    # confirmed topics, otherwise a student's rename can only be protected by
-    # the weaker source-overlap match.
+    # Laravel must round-trip this, or a rename survives only by source overlap.
     origin_key: str
     sequence: int = 0
 
@@ -205,10 +159,8 @@ class ProposedTopic(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0, default=0.0)
 
     source_refs: list[SourceReference] = Field(default_factory=list)
-    # Stable pointers to the places this topic was found, of the form
-    # material:locator_type:locator. Unlike source unit UUIDs these survive
-    # reprocessing, because they name a place in a document rather than an
-    # object created by one extraction run.
+    # Of the form material:locator_type:locator. These survive reprocessing
+    # because they name a place in a document, not an extraction-run object.
     evidence_fingerprints: list[str] = Field(default_factory=list)
     learning_objectives: list[LearningObjective] = Field(default_factory=list)
     important_concepts: list[ImportantConcept] = Field(default_factory=list)
@@ -227,12 +179,7 @@ class ProposedTopic(BaseModel):
 
 
 class ProposedModule(BaseModel):
-    """A grouping of topics.
-
-    Modules taken from explicit MODULE/UNIT/WEEK labels carry evidence. Modules
-    the system grouped itself are marked inferred, because pretending the
-    lecturer drew those boundaries would be a fabrication.
-    """
+    """A grouping of topics."""
 
     uuid: UUID = Field(default_factory=uuid4)
     title: str
@@ -260,11 +207,7 @@ class ProposedDependency(BaseModel):
 
 
 class CoverageGap(BaseModel):
-    """A topic the course claims to cover but the materials do not teach.
-
-    The honest product response is to ask for more material, never to fill the
-    gap from general knowledge.
-    """
+    """A topic the course claims to cover but the materials do not teach."""
 
     topic_uuid: UUID
     topic_title: str
@@ -286,12 +229,7 @@ class MapChange(BaseModel):
 
 
 class CourseMapProposal(BaseModel):
-    """A complete, reviewable proposal for one course.
-
-    `source_snapshot_hash` records exactly which material versions produced it,
-    so a stale proposal is recognisable and a rerun over unchanged inputs is a
-    no-op rather than a second competing proposal.
-    """
+    """A complete, reviewable proposal for one course."""
 
     uuid: UUID = Field(default_factory=uuid4)
     course_uuid: UUID
@@ -331,12 +269,7 @@ class CourseMapProposal(BaseModel):
 
 
 class ConfirmedTopic(BaseModel):
-    """A topic as the student confirmed it, sent back by Laravel.
-
-    This is *input* to the service, not something it owns. The student's title,
-    ordering and exclusion decisions are authoritative and the proposal layer
-    must never silently undo them.
-    """
+    """A topic as the student confirmed it, sent back by Laravel."""
 
     uuid: UUID
     title: str

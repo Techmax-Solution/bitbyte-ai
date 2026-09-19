@@ -1,15 +1,4 @@
-"""OCR provider.
-
-Reads pages that carry no text layer: scans, photographs, and documents whose
-characters were converted to vector outlines by a virtual printer.
-
-Used only as a fallback. Local extraction is free, faster and - as testing on
-real files showed - produces *higher* confidence than OCR on any PDF that has a
-text layer. OCR earns its place on exactly the pages local extraction cannot
-read at all.
-
-Behind an interface so the engine can change without the extractors knowing.
-"""
+"""OCR provider."""
 
 from __future__ import annotations
 
@@ -24,11 +13,7 @@ logger = structlog.get_logger(__name__)
 
 
 class OcrUnavailable(Exception):
-    """OCR is not configured or cannot be reached.
-
-    Distinct from "OCR ran and found nothing": the first is an operational
-    problem that may resolve, the second is a fact about the document.
-    """
+    """OCR is not configured or cannot be reached."""
 
 
 @dataclass
@@ -60,17 +45,7 @@ class OcrProvider(Protocol):
 
 
 class AzureDocumentIntelligenceOcr:
-    """Azure Document Intelligence, prebuilt-read model.
-
-    Chosen over a local engine because it returns calibrated per-word confidence
-    scores, which the assessment-safety gate needs. On a real 9-page document
-    whose text had been converted to outlines it recovered every page at 0.99
-    mean confidence, with 10 of 2281 words below the 0.75 threshold.
-
-    Note it is PDF-only here by design. On PPTX it returns a flat word list with
-    no line grouping, losing the titles, speaker notes and table structure the
-    local extractor preserves, so decks must never be sent to it.
-    """
+    """Azure Document Intelligence, prebuilt-read model."""
 
     ENGINE = "azure-document-intelligence"
 
@@ -108,9 +83,7 @@ class AzureDocumentIntelligenceOcr:
             )
             analysed = poller.result()
         except AzureError as exc:
-            # Network and service failures are transient; the caller decides
-            # whether to retry. A document that simply has no text is not an
-            # error and comes back as an empty result instead.
+            # Transient, so the caller decides whether to retry.
             raise OcrUnavailable(type(exc).__name__) from exc
 
         pages = []
@@ -139,11 +112,7 @@ class AzureDocumentIntelligenceOcr:
 
 
 class NullOcr:
-    """Stand-in used when no OCR engine is configured.
-
-    Keeps the extractors free of conditionals: they always have a provider, and
-    an unconfigured one simply never recovers anything.
-    """
+    """Stand-in used when no OCR engine is configured."""
 
     @property
     def is_configured(self) -> bool:

@@ -1,23 +1,4 @@
-"""What changed, and whether it was worth saying.
-
-Two jobs, and the second is the harder one.
-
-**Detecting a change.** Comparing two snapshots is easy. Deciding which
-differences matter is not, and getting it wrong is expensive in both directions:
-announce every movement and the mastery display flickers daily for reasons no
-student caused, until everyone learns to ignore it; announce too few and a
-student is never told their understanding shifted.
-
-So a change is reported when something a person would notice moved - the state,
-the confidence, a misconception's status, or the score by a material amount.
-A score drifting from 0.6701 to 0.6703 is not news.
-
-**Describing it neutrally.** Mastery can go down. When it does, the explanation
-describes the evidence, never the person. "Recent evidence on LEFT JOIN was
-weaker, and your last successful review was 18 days ago" is a fact about
-answers. "You are getting worse" is a judgement about a student, and it is both
-unkind and not something this model is entitled to conclude.
-"""
+"""What changed, and whether it was worth saying."""
 
 from __future__ import annotations
 
@@ -83,12 +64,7 @@ def is_material(
     current: TopicMasterySnapshot,
     policy: MasteryPolicy | None = None,
 ) -> tuple[bool, list[str]]:
-    """Whether a change is worth reporting, and what kind it was.
-
-    The first estimate for a topic counts as material only once it says
-    something: arriving at "not enough evidence" is the starting position, not
-    news.
-    """
+    """Whether a change is worth reporting, and what kind it was."""
     active = policy or get_policy()
     rules = active.change
     kinds: list[str] = []
@@ -135,12 +111,7 @@ def change_event(
     now: datetime | None = None,
     policy: MasteryPolicy | None = None,
 ) -> MasteryChangeEvent | None:
-    """A structured record of a material change, or nothing.
-
-    Returning `None` is the common case and is the point: most recomputations
-    move nothing a student would notice, and staying quiet is what keeps the
-    ones that do mean something.
-    """
+    """A structured record of a material change, or nothing."""
     material, kinds = is_material(previous, current, policy)
     if not material:
         return None
@@ -167,16 +138,7 @@ def explain(
     current: TopicMasterySnapshot,
     previous: TopicMasterySnapshot | None = None,
 ) -> MasteryExplanation:
-    """Why the estimate is what it is, in words a student can read.
-
-    Assembled from the reason codes rather than written alongside them. That
-    ordering is the safeguard: a sentence composed independently could describe
-    something the model did not do, and the student would have no way to tell.
-
-    A language model could later rephrase this more warmly. It must not be what
-    decides the content, and it is given the codes rather than the evidence so
-    that it cannot reach a different conclusion from the arithmetic.
-    """
+    """Why the estimate is what it is, in words a student can read."""
     contributing = [
         _PHRASES[code]
         for code in current.reason_codes
@@ -217,12 +179,7 @@ def _summarise(
     contributing: list[str],
     limiting: list[str],
 ) -> str:
-    """One or two sentences, built from the codes.
-
-    Deliberately flat in tone. This text appears next to a number describing
-    somebody's understanding of their own course, and the failure mode is not
-    dullness - it is a system that sounds like it is grading a person.
-    """
+    """One or two sentences, built from the codes."""
     topic = current.topic_title or "This topic"
 
     if current.state is MasteryState.NOT_ENOUGH_EVIDENCE:

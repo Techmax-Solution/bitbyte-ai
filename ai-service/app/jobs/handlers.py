@@ -1,7 +1,4 @@
-"""Job handlers.
-
-Each phase registers its handlers here.
-"""
+"""Job handlers."""
 
 from uuid import UUID
 
@@ -20,9 +17,7 @@ from app.jobs.worker import HandlerResult, JobFailure, register_handler
 
 logger = structlog.get_logger(__name__)
 
-# Extraction problems are permanent properties of the file. Retrying a
-# password-protected PDF three times produces the same answer three times and
-# just delays telling the student what is wrong.
+# Permanent properties of the file: retrying only delays the message.
 NON_RETRYABLE_EXTRACTION_CODES = frozenset(
     {
         "empty_file",
@@ -44,9 +39,7 @@ NON_RETRYABLE_EXTRACTION_CODES = frozenset(
     }
 )
 
-# Course map failures that will not improve on a retry. A course with
-# nothing indexed stays that way until someone uploads something, and
-# retrying says nothing new while delaying the message that would.
+# Nothing indexed stays that way until someone uploads something.
 NON_RETRYABLE_COURSE_MAP_CODES = frozenset(
     {
         "no_usable_sources",
@@ -71,12 +64,7 @@ def _required(job: JobStatus, key: str) -> str:
 
 @register_handler(JobType.DOCUMENT_PROCESSING)
 def handle_document_processing(job: JobStatus) -> HandlerResult:
-    """Extract an uploaded material into citable chunks.
-
-    Returns a PARTIAL result when some pages could not be read, so Laravel can
-    show the student exactly which pages are missing rather than implying the
-    document was fully understood.
-    """
+    """Extract an uploaded material into citable chunks."""
     material_uuid = _required(job, "material_uuid")
     raw_type = _required(job, "material_type")
 
@@ -113,9 +101,7 @@ def handle_document_processing(job: JobStatus) -> HandlerResult:
     payload = summarise(document, result)
     payload["material_uuid"] = material_uuid
     payload["processed_document_uuid"] = str(document.uuid)
-    # Source units are returned inline while there is no store to write them to.
-    # They are the faithful record of the document; retrieval chunks are derived
-    # from them in Phase 2 rather than replacing them.
+    # Returned inline: they are the faithful record, chunks are derived from them.
     payload["source_units"] = [u.model_dump(mode="json") for u in units]
 
     return HandlerResult(
@@ -125,13 +111,7 @@ def handle_document_processing(job: JobStatus) -> HandlerResult:
 
 
 def _load_material(job: JobStatus) -> bytes:
-    """Fetch the file's bytes.
-
-    How files arrive from Laravel is still an open question in the integration
-    contract (presigned URL versus a bytes endpoint). Until that is settled,
-    only a local path is supported, which is enough for fixtures and for the
-    backend container mounting a shared volume.
-    """
+    """Fetch the file's bytes."""
     path = job.payload.get("file_path")
     if not path:
         raise JobFailure(
@@ -154,12 +134,7 @@ def _load_material(job: JobStatus) -> bytes:
 
 @register_handler(JobType.RETRIEVAL_INDEXING)
 def handle_retrieval_indexing(job: JobStatus) -> HandlerResult:
-    """Build the retrieval index for an already-processed material.
-
-    Separate from document processing so a chunking or embedding change can be
-    replayed without re-reading the original file, which is the whole point of
-    keeping source units and retrieval chunks apart.
-    """
+    """Build the retrieval index for an already-processed material."""
     from app.core.database import session_scope
     from app.documents.pipeline import process_and_describe
     from app.retrieval.indexing import index_material
@@ -220,20 +195,14 @@ def handle_retrieval_indexing(job: JobStatus) -> HandlerResult:
 
     return HandlerResult(
         data=payload,
-        # A partly-embedded index is usable via lexical search; saying READY
-        # would claim semantic coverage it does not have.
+        # READY would claim semantic coverage a partial index does not have.
         partial=result.state == IndexState.PARTIAL.value,
     )
 
 
 @register_handler(JobType.COURSE_MAP_GENERATION)
 def handle_course_map_generation(job: JobStatus) -> HandlerResult:
-    """Propose a course map from everything currently indexed for a course.
-
-    Reads nothing from disk. Phase 2 already persisted the chunks, so this
-    depends only on the database, which is what lets a map be regenerated after
-    the uploaded files are long gone.
-    """
+    """Propose a course map from everything currently indexed for a course."""
     from app.core.database import session_scope
     from app.course_intelligence.proposal import generate_proposal, snapshot_hash
     from app.course_intelligence.schemas import ConfirmedMap
@@ -286,9 +255,7 @@ def handle_course_map_generation(job: JobStatus) -> HandlerResult:
             "metrics": metrics.as_dict(),
         }
 
-    # A map whose topics cannot all be studied is still a good map. What makes
-    # the result partial is the service knowing it could not assess some of
-    # them, or that no syllabus anchored the scope it reported.
+    # Partial means the service knows it could not assess some topics.
     incomplete = not proposal.has_scope_anchor or bool(proposal.coverage_gaps)
 
     return HandlerResult(data=data, partial=incomplete)
@@ -296,16 +263,7 @@ def handle_course_map_generation(job: JobStatus) -> HandlerResult:
 
 @register_handler(JobType.STUDY_PLAN_GENERATION)
 def handle_study_plan_generation(job: JobStatus) -> HandlerResult:
-    """Build a student's plan in the background.
-
-    Touches no database. Everything the planner needs arrives in the payload,
-    because Laravel owns availability, assessments and missions, and a second
-    copy here would only drift from the first.
-
-    Idempotency comes from the snapshot hash rather than from a job identity:
-    the same inputs under the same planner and policy produce the same plan, so
-    a job delivered twice cannot create two competing active plans.
-    """
+    """Build a student's plan in the background."""
     from app.planning.plan import build_plan
     from app.planning.schemas import PlanningSnapshot
 
@@ -347,17 +305,13 @@ def handle_study_plan_generation(job: JobStatus) -> HandlerResult:
         "warnings": plan.warnings,
     }
 
-    # A plan the student cannot fully act on is still a good plan. What makes
-    # the result partial is the service knowing it could not schedule
-    # everything that matters, or that it has no availability to plan against.
+    # Partial means it could not schedule everything that matters.
     incomplete = plan.capacity.has_shortfall or plan.requires_availability
 
     return HandlerResult(data=data, partial=incomplete)
 
 
-# Tutor failures that will not improve on a retry. A topic the uploaded
-# material cannot teach stays that way until somebody uploads something, and
-# retrying three times says nothing new while delaying the message that would.
+# A topic the material cannot teach stays that way until someone uploads.
 NON_RETRYABLE_TUTOR_CODES = frozenset(
     {
         "insufficient_lesson_evidence",
@@ -369,19 +323,7 @@ NON_RETRYABLE_TUTOR_CODES = frozenset(
 
 @register_handler(JobType.LESSON_GENERATION)
 def handle_lesson_generation(job: JobStatus) -> HandlerResult:
-    """Plan a guided lesson ahead of a student opening it.
-
-    Only the *plan* is built here, never the step content. A lesson written end
-    to end in advance cannot adapt to the answer given at step four, costs
-    tokens for steps nobody reaches, and has to be discarded when the student
-    pauses. Pre-computing the plan is the part that is both useful and safe:
-    it warms the retrieval and tells Laravel in advance whether this activity
-    can be taught at all.
-
-    A topic the materials cannot support fails with a non-retryable code rather
-    than returning an empty lesson, so the mission can be re-planned into a
-    coverage recovery action instead of a lesson with nothing behind it.
-    """
+    """Plan a guided lesson ahead of a student opening it."""
     from app.core.database import session_scope
     from app.tutor.evidence import blocked_outcome, gather_topic_evidence
     from app.tutor.planner import plan_lesson, plan_warnings
@@ -443,18 +385,13 @@ def handle_lesson_generation(job: JobStatus) -> HandlerResult:
         "warnings": warnings + list(evidence.warnings),
     }
 
-    # A plan built over material the sources only partly support, or over pages
-    # that disagree, is still worth having. What makes it partial is the
-    # service knowing the lesson will have to carry a caveat.
+    # Partial means the lesson will have to carry a caveat.
     incomplete = bool(warnings) or bool(evidence.warnings)
 
     return HandlerResult(data=data, partial=incomplete)
 
 
-# Card generation failures that will not improve on a retry. A topic the
-# uploaded material cannot teach stays that way until somebody uploads
-# something, and retrying says nothing new while delaying the message that
-# would.
+# A topic the material cannot teach stays that way until someone uploads.
 NON_RETRYABLE_FLASHCARD_CODES = frozenset(
     {
         "insufficient_instructional_evidence",
@@ -468,16 +405,7 @@ NON_RETRYABLE_FLASHCARD_CODES = frozenset(
 
 @register_handler(JobType.FLASHCARD_GENERATION)
 def handle_flashcard_generation(job: JobStatus) -> HandlerResult:
-    """Build cards for one confirmed topic in the background.
-
-    Offered as a job as well as an endpoint because building out a whole
-    course's decks is a batch operation nobody should wait on, while a student
-    asking for cards on one topic is a request that can return.
-
-    A topic the material cannot teach fails with a non-retryable code rather
-    than returning an empty deck, so the caller is told which kind of gap it is
-    and can prompt for material instead of silently recording zero cards.
-    """
+    """Build cards for one confirmed topic in the background."""
     from app.core.database import session_scope
     from app.flashcards.generation import generate_from_db
     from app.flashcards.schemas import GenerationStatus, TopicCardRequest
@@ -529,8 +457,7 @@ def handle_flashcard_generation(job: JobStatus) -> HandlerResult:
         "warnings": result.warnings,
     }
 
-    # A deck containing cards the gate flagged is still a good deck. What makes
-    # the result partial is the service knowing somebody has to look at them.
+    # Partial means somebody has to look at the flagged cards.
     incomplete = bool(result.warnings) or any(
         card.status.value == "needs_review" for card in result.cards
     )
@@ -538,9 +465,7 @@ def handle_flashcard_generation(job: JobStatus) -> HandlerResult:
     return HandlerResult(data=data, partial=incomplete)
 
 
-# Quiz generation failures that will not improve on a retry. A topic the
-# uploaded material cannot assess stays that way until somebody uploads
-# something.
+# A topic the material cannot assess stays that way until someone uploads.
 NON_RETRYABLE_ASSESSMENT_CODES = frozenset(
     {
         "insufficient_assessment_evidence",
@@ -555,16 +480,7 @@ NON_RETRYABLE_ASSESSMENT_CODES = frozenset(
 
 @register_handler(JobType.QUIZ_GENERATION)
 def handle_quiz_generation(job: JobStatus) -> HandlerResult:
-    """Build a quiz for confirmed topics in the background.
-
-    Offered as a job as well as an endpoint because building a question bank
-    across a course is a batch operation nobody should wait on, while a student
-    asking for one quiz is a request that can return.
-
-    A blueprint the material cannot fill returns PARTIAL with the shortfall
-    described, rather than either failing or padding the quiz out with
-    questions whose answers are not in the course.
-    """
+    """Build a quiz for confirmed topics in the background."""
     from app.assessments.generation import generate_from_db
     from app.assessments.schemas import GenerationStatus, QuizGenerationRequest
     from app.core.database import session_scope
@@ -615,9 +531,7 @@ def handle_quiz_generation(job: JobStatus) -> HandlerResult:
         "warnings": result.warnings,
     }
 
-    # A quiz short of its blueprint is still a good quiz. What makes the result
-    # partial is the service knowing it could not set everything that was asked
-    # for, which is a fact about the material rather than a failure.
+    # Partial is a fact about the material rather than a failure.
     return HandlerResult(
         data=data, partial=result.status is GenerationStatus.PARTIAL
     )

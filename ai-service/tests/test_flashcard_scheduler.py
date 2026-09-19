@@ -1,14 +1,4 @@
-"""Scheduler and review acceptance tests.
-
-The specification's mandatory cases for spaced retrieval, plus the long-running
-simulations that show the intervals behave over a term rather than over one
-click.
-
-The simulations matter more than they look. A scheduler can pass every
-single-step test and still produce a deck that shows everything every day, or
-one that pushes a half-learned card three months out. Those failures only
-appear over ninety days, and they are the ones a student actually feels.
-"""
+"""Scheduler and review acceptance tests."""
 
 from __future__ import annotations
 
@@ -106,11 +96,7 @@ def test_good_progresses_the_interval_upward() -> None:
 
 
 def test_easy_updates_the_schedule_and_nothing_else() -> None:
-    """Test 30: one Easy is not mastery.
-
-    It lengthens an interval and emits one weak-to-moderate observation. There
-    is no mastery field to set and nothing here sets one.
-    """
+    """Test 30: one Easy is not mastery."""
     state = SCHEDULER.initial_state(uuid4(), student_uuid=uuid4(), topic_uuid=uuid4())
     outcome = submit_review(
         state,
@@ -160,11 +146,7 @@ def test_intervals_are_capped() -> None:
 
 
 def test_a_same_session_success_is_recorded_as_such() -> None:
-    """Again then Good two minutes later is not delayed retention.
-
-    Both events are kept, and the second is marked so Phase 8 can tell
-    immediate relearning from remembering something a week on.
-    """
+    """Again then Good two minutes later is not delayed retention."""
     state = SCHEDULER.initial_state(uuid4(), student_uuid=uuid4())
 
     first = submit_review(
@@ -306,11 +288,7 @@ def test_the_replay_guard_stays_bounded() -> None:
 
 
 def test_a_card_due_late_tonight_is_due_today_for_the_student() -> None:
-    """Due dates are instants; "due today" is a question about a calendar.
-
-    A card due at 23:30 in Accra is due today for a student in Accra. Comparing
-    against server time hides it until the following evening.
-    """
+    """Due dates are instants; "due today" is a question about a calendar."""
     from app.flashcards.queue import due_status
     from app.flashcards.schemas import DueStatus
 
@@ -325,10 +303,8 @@ def test_a_card_due_late_tonight_is_due_today_for_the_student() -> None:
     )
     assert due_status(subject, tonight, now, "Africa/Accra") is DueStatus.DUE
 
-    # One instant, two students, two answers. 03:00 UTC on the 20th is the
-    # small hours of tomorrow in Accra and mid-afternoon of the same day in
-    # Auckland, so the Accra student is not shown it tonight and the Auckland
-    # student is. A server-UTC comparison gets one of the two wrong.
+    # 03:00 UTC on the 20th is tomorrow in Accra and today in Auckland, so a
+    # server-UTC comparison gets one of the two students wrong.
     tomorrow = review_state(
         subject.uuid,
         due_at=datetime(2026, 9, 20, 3, 0, tzinfo=UTC),
@@ -418,12 +394,7 @@ def test_revision_context_compresses_intervals() -> None:
 
 
 def simulate(pattern, days: int = 90, cards: int = 30):
-    """Run a deck through a term, reviewing whatever is due each day.
-
-    `pattern` chooses a rating per review, so a student who mostly presses Good
-    and one who frequently presses Again can be compared over the same ninety
-    days rather than over one click.
-    """
+    """Run a deck through a term, reviewing whatever is due each day."""
     states = [SCHEDULER.initial_state(uuid4()) for _ in range(cards)]
     reviews = 0
     lapses = 0

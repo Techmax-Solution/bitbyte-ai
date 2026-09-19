@@ -1,26 +1,10 @@
-"""Shared enumerations.
-
-These values are part of the Laravel<->AI contract and are surfaced to students
-through the UI. Changing a value is a breaking contract change: coordinate with
-the backend team and bump the API version.
-"""
+"""Shared enumerations."""
 
 from enum import Enum
 
 
 class ProcessingState(str, Enum):
-    """Material processing states (PRD 07).
-
-    Laravel renders these directly to the student, so the wording of each state's
-    user-facing meaning is fixed by the PRD:
-
-    QUEUED      file received, waiting for processing
-    PROCESSING  content extraction/analysis underway
-    READY       usable in map generation
-    PARTIAL     some pages/slides unreadable or uncertain
-    FAILED      cannot reliably process
-    UNSUPPORTED type/size/policy not allowed
-    """
+    """Material processing states (PRD 07)."""
 
     QUEUED = "queued"
     PROCESSING = "processing"
@@ -31,11 +15,7 @@ class ProcessingState(str, Enum):
 
 
 class JobState(str, Enum):
-    """Lifecycle of an AI job.
-
-    Distinct from ProcessingState: a job is a unit of work, a material is a
-    domain object. A single material may be touched by several jobs.
-    """
+    """Lifecycle of an AI job."""
 
     QUEUED = "queued"
     RUNNING = "running"
@@ -59,12 +39,7 @@ class JobType(str, Enum):
 
 
 class ProvenanceType(str, Enum):
-    """Source labels (PRD 18).
-
-    Every material AI claim carries one of these. INSUFFICIENT_EVIDENCE is a
-    successful outcome, not an error: it means the source set cannot support a
-    reliable answer and the system must say so rather than invent certainty.
-    """
+    """Source labels (PRD 18)."""
 
     LECTURER_SOURCE = "lecturer_source"
     STUDENT_SOURCE = "student_source"
@@ -74,11 +49,7 @@ class ProvenanceType(str, Enum):
 
 
 class MaterialType(str, Enum):
-    """Supported material categories (PRD 07).
-
-    Audio, video and handwriting are explicitly post-MVP and must be rejected as
-    UNSUPPORTED rather than silently accepted.
-    """
+    """Supported material categories (PRD 07)."""
 
     COURSE_OUTLINE = "course_outline"
     PDF = "pdf"
@@ -89,10 +60,7 @@ class MaterialType(str, Enum):
 
 
 class MasteryState(str, Enum):
-    """Student-facing mastery ladder (PRD 14).
-
-    NOT_ENOUGH_EVIDENCE is the correct state for a new topic. Never show 0%.
-    """
+    """Student-facing mastery ladder (PRD 14)."""
 
     NOT_ENOUGH_EVIDENCE = "not_enough_evidence"
     EMERGING = "emerging"

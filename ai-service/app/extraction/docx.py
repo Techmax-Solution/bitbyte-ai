@@ -1,18 +1,4 @@
-"""DOCX extraction.
-
-Word documents differ from PDFs and decks in one way that changes the whole
-approach: they have no pages. A .docx is a continuous flow, and the page numbers
-a reader sees are computed by Word at render time from fonts, margins and paper
-size. They are not in the file.
-
-So the unit boundary comes from the document's own structure instead: each
-top-level heading starts a new section, and the heading path becomes the
-citation ("2.1 Inner Joins"). That is both more stable than a page number and
-more useful, because it survives reformatting.
-
-`page_or_slide` therefore holds a sequential section number, and `section` holds
-the human-readable heading path. Laravel renders the heading, not the number.
-"""
+"""DOCX extraction."""
 
 from __future__ import annotations
 
@@ -35,28 +21,18 @@ from app.extraction.pdf import _normalise, score_confidence
 
 logger = structlog.get_logger(__name__)
 
-# A section with less text than this carries nothing worth citing. Higher than
-# the slide threshold because prose is not meant to be terse: a heading with two
-# words under it is an orphan, not a section.
+# Higher than the slide threshold: a heading with two words is an orphan.
 MIN_USABLE_CHARS = 20
 
-# Sections longer than this are split, so one chunk never covers an entire
-# chapter. Retrieval needs units small enough to be a precise citation.
+# Retrieval needs units small enough to be a precise citation.
 MAX_SECTION_CHARS = 3000
 
-# Depth beyond which headings stop starting new sections. A level-4 heading is
-# usually a sub-point within a section rather than a section of its own.
+# A level-4 heading is usually a sub-point, not a section of its own.
 MAX_HEADING_DEPTH = 3
 
 
 def _heading_level(paragraph: Paragraph) -> int | None:
-    """Heading depth for a paragraph, or None if it is body text.
-
-    Reads the style name rather than the outline level because Word writes
-    "Heading 1" for built-in styles and custom templates commonly inherit from
-    them. Returns None for "Heading" with no number, which some templates use
-    decoratively.
-    """
+    """Heading depth for a paragraph, or None if it is body text."""
     name = (paragraph.style.name or "").strip()
     if not name.lower().startswith("heading"):
         return None
@@ -82,12 +58,7 @@ def _table_text(table: Table) -> str:
 
 
 def _iter_blocks(document):
-    """Yield paragraphs and tables in document order.
-
-    `document.paragraphs` and `document.tables` are separate collections, so
-    reading them in turn loses the interleaving and drops every table out of the
-    section it belongs to. Walking the body's XML children preserves order.
-    """
+    """Yield paragraphs and tables in document order."""
     body = document.element.body
     for child in body.iterchildren():
         tag = child.tag.split("}")[-1]
@@ -118,11 +89,7 @@ class _Section:
 
 
 def _split_long(text: str, limit: int) -> list[str]:
-    """Split overlong section text on paragraph boundaries.
-
-    Splits between paragraphs rather than mid-sentence, so a citation never
-    points at a fragment that starts halfway through an idea.
-    """
+    """Split overlong section text on paragraph boundaries."""
     if len(text) <= limit:
         return [text]
 
@@ -141,12 +108,7 @@ def _split_long(text: str, limit: int) -> list[str]:
 
 
 def _has_child_section(sections: list[_Section], position: int) -> bool:
-    """Whether the next section nests underneath this one.
-
-    A heading whose content lives entirely in its subheadings is structure, not
-    a gap. Only the section immediately after can be its child, because sections
-    are emitted in document order.
-    """
+    """Whether the next section nests underneath this one."""
     current = sections[position]
     if not current.path:
         return False
@@ -176,11 +138,8 @@ class DocxExtractor:
         for position, section in enumerate(sections):
             text = section.text
             if len(text) < MIN_USABLE_CHARS:
-                # A heading with no prose of its own is only a gap when nothing
-                # sits beneath it either. "METHODOLOGY" followed immediately by
-                # its own subheadings is ordinary document structure, not
-                # missing content, and reporting it as unreadable would tell the
-                # student their material failed to process when it did not.
+                # "METHODOLOGY" followed by its own subheadings is ordinary structure.
+                # Reporting it would claim their material failed when it did not.
                 if not _has_child_section(sections, position):
                     index += 1
                     skipped.append(index)
@@ -258,8 +217,7 @@ class DocxExtractor:
                 text = f"- {text}"
             sections[-1].lines.append(text)
 
-        # Drop the implicit leading section when the document starts with a
-        # heading and nothing preceded it.
+        # Dropped when the document starts with a heading and nothing preceded it.
         if sections and not sections[0].text:
             sections.pop(0)
         return sections

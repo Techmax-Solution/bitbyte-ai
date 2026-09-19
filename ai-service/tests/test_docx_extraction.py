@@ -1,7 +1,4 @@
-"""DOCX extraction tests.
-
-Run against real generated documents rather than mocks.
-"""
+"""DOCX extraction tests."""
 
 from pathlib import Path
 
@@ -35,11 +32,7 @@ def load(name: str) -> bytes:
 
 
 def test_headings_become_the_citation_path(extractor: DocxExtractor) -> None:
-    """A Word file has no pages, so the heading path is the citation.
-
-    It is also more stable than a page number: reformatting the document does
-    not move it.
-    """
+    """A Word file has no pages, so the heading path is the citation."""
     result = extractor.extract(load("nested_headings.docx"))
     sections = [u.section for u in result.units]
 
@@ -77,11 +70,7 @@ def test_heading_depth_is_recorded(extractor: DocxExtractor) -> None:
 
 
 def test_tables_stay_inside_their_own_section(extractor: DocxExtractor) -> None:
-    """Paragraphs and tables are separate collections in python-docx.
-
-    Reading them in turn rather than in document order drops every table out of
-    the section it belongs to, so this walks the body elements instead.
-    """
+    """Paragraphs and tables are separate collections in python-docx."""
     result = extractor.extract(load("lecture_notes.docx"))
     inner = next(u for u in result.units if u.section.endswith("Inner Joins"))
     outer = next(u for u in result.units if u.section.endswith("Left Outer Joins"))
@@ -195,12 +184,7 @@ def test_extractor_supports_only_docx(extractor: DocxExtractor) -> None:
 def test_parent_heading_with_subsections_is_not_a_gap(
     extractor: DocxExtractor,
 ) -> None:
-    """A heading whose content is in its subheadings is structure, not a gap.
-
-    Found on a real dissertation: "METHODOLOGY" going straight to its own
-    subsections was reported as unreadable, telling the student their material
-    had failed to process when every word of it had been read.
-    """
+    """A heading whose content is in its subheadings is structure, not a gap."""
     result = extractor.extract(load("parent_headings.docx"))
 
     assert "METHODOLOGY" not in result.unreadable_labels

@@ -1,28 +1,4 @@
-"""Reconciling a new proposal against the map the student confirmed.
-
-Laravel owns the confirmed map. This module takes a freshly generated proposal
-and makes it defer to that ownership before anyone sees it, then reports what
-actually changed.
-
-Three protections, in order of how badly their absence would hurt:
-
-**An exclusion is permanent until the student lifts it.** A topic they removed
-stays removed however much new material arrives naming it. When the new evidence
-is genuinely good, the service may say so and ask them to reconsider, but it
-never puts the topic back itself.
-
-**A rename survives regeneration.** The student's title always wins. A rename is
-only suggested when they never touched the title themselves.
-
-**Order and grouping survive too**, for the same reason: they are decisions, not
-observations.
-
-What the module adds on top is the report. A student who confirmed a map and
-then uploaded three more files wants to know what changed, not to re-read a
-hundred topics. So each difference becomes one `MapChange` carrying the evidence
-behind it, including the uncomfortable ones: coverage that got worse because a
-material was deleted, and sources that started disagreeing.
-"""
+"""Reconciling a new proposal against the map the student confirmed."""
 
 from __future__ import annotations
 
@@ -43,14 +19,11 @@ from app.course_intelligence.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# How much teaching material a topic needs before it is worth asking a student
-# to reconsider having removed it. Anything weaker is nagging.
+# Anything weaker than this is nagging.
 RECONSIDER_AT = {CoverageStatus.STRONG, CoverageStatus.ADEQUATE}
 
-# A ladder for comparing coverage between runs. Conflicting and low-confidence
-# sit level with mention-only rather than on their own rungs: all three mean the
-# topic cannot be learned from the material yet, for different reasons, and the
-# reasons are reported separately as their own changes.
+# Conflicting and low-confidence sit level with mention-only: all three mean
+# the topic cannot be learned yet, and the reasons are reported separately.
 _COVERAGE_RANK = {
     CoverageStatus.MISSING: 0,
     CoverageStatus.MENTION_ONLY: 1,
@@ -73,12 +46,7 @@ def _confirmed_fingerprints(topic: ConfirmedTopic) -> set[str]:
 
 
 def _apply_student_decisions(topic: ProposedTopic, match: TopicMatch) -> None:
-    """Let the confirmed record overrule the proposal, in place.
-
-    Title, position and grouping are the student's. Coverage and scope are not:
-    those are observations about the material, and the whole point of
-    regenerating is to refresh them.
-    """
+    """Let the confirmed record overrule the proposal, in place."""
     topic.title = match.confirmed.title
     topic.sequence = match.confirmed.sequence
     if match.confirmed.origin_key:
@@ -96,9 +64,8 @@ def _coverage_changes(
 
     changes: list[MapChange] = []
 
-    # A contradiction appearing or clearing is its own event, reported whatever
-    # happened to the coverage rank, because it needs a different response from
-    # the student: they have to decide which source is right.
+    # Its own event whatever the coverage rank did: the student must decide
+    # which source is right.
     if current is CoverageStatus.CONFLICTING:
         changes.append(
             MapChange(
@@ -196,11 +163,7 @@ def _source_changes(
 def _exclusion_change(
     topic: ProposedTopic, confirmed: ConfirmedTopic
 ) -> MapChange | None:
-    """Ask about an exclusion only when there is now something real to study.
-
-    The topic is not reinstated. Suggesting is the most the service may do with
-    a decision the student made.
-    """
+    """Ask about an exclusion only when there is now something real to study."""
     if topic.coverage.status not in RECONSIDER_AT:
         return None
 
@@ -221,11 +184,7 @@ def _exclusion_change(
 def reconcile(
     proposal: CourseMapProposal, confirmed: ConfirmedMap
 ) -> CourseMapProposal:
-    """Make a proposal defer to the confirmed map, and report the differences.
-
-    Returns the same proposal object, edited in place, with `changes` filled in
-    and every excluded topic taken back out of the topic list.
-    """
+    """Make a proposal defer to the confirmed map, and report the differences."""
     matches = match_topics(proposal.topics, confirmed)
     by_proposed_uuid = {str(m.proposed.uuid): m for m in matches.values()}
 
@@ -250,9 +209,7 @@ def reconcile(
             continue
 
         if match.confirmed.excluded:
-            # Dropped from the proposal entirely rather than returned as
-            # not_in_scope, so nothing downstream can mistake it for something
-            # to study.
+            # Dropped entirely, so nothing downstream treats it as something to study.
             reconsider = _exclusion_change(topic, match.confirmed)
             if reconsider is not None:
                 changes.append(reconsider)
@@ -261,8 +218,7 @@ def reconcile(
         original_title = topic.title
         _apply_student_decisions(topic, match)
 
-        # A rename is only ever *suggested*, and only to someone who has not
-        # already made the title their own.
+        # Only ever suggested, and only to someone who has not retitled it themselves.
         if original_title != match.confirmed.title:
             if match.confirmed.student_edited:
                 topic.review_flags.append(ReviewFlag.POSSIBLE_DUPLICATE)
@@ -287,9 +243,7 @@ def reconcile(
     for existing in confirmed.topics:
         if existing.excluded or str(existing.uuid) in matched_confirmed:
             continue
-        # Never removed here. A topic can vanish from a proposal because a file
-        # failed to index this run, and deleting the student's work over a
-        # transient extraction failure is not a trade worth making.
+        # A transient extraction failure must not delete a student's work.
         changes.append(
             MapChange(
                 change_type=ChangeType.TOPIC_REMOVAL_SUGGESTED,
@@ -318,12 +272,7 @@ def reconcile(
 
 
 def excluded_from(confirmed: ConfirmedMap | None) -> set[str]:
-    """Origin keys the student removed, for the scope layer to honour early.
-
-    Reconciliation drops excluded topics at the end of generation, but assessing
-    coverage for something the student deleted is wasted retrieval work, so the
-    keys are also handed to `build_context` at the start.
-    """
+    """Origin keys the student removed, for the scope layer to honour early."""
     if confirmed is None:
         return set()
     return confirmed.excluded_origin_keys

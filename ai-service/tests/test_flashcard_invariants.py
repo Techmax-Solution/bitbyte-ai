@@ -1,16 +1,4 @@
-"""Flashcard invariants.
-
-Properties that must hold for every card and every review, not just the ones
-somebody thought to write a case for.
-
-These are the tests worth keeping when the implementation is rewritten. An
-acceptance test says "this input produces that output"; an invariant says
-"nothing this system does may ever produce that output", which is the claim the
-product actually makes to a student.
-
-Each is checked across the whole evaluation set rather than one happy path,
-because the failures they guard against appear on the source nobody tried.
-"""
+"""Flashcard invariants."""
 
 from __future__ import annotations
 
@@ -95,13 +83,7 @@ def test_every_grounded_card_carries_valid_source_evidence(
 def test_no_card_teaches_vocabulary_its_sources_do_not_contain(
     name, title, sources, siblings
 ) -> None:
-    """The product's defining rule, as a property rather than an example.
-
-    A card may add framing words - "what", "does", "return" - but every
-    topical term it teaches has to exist in the material behind it. A card
-    containing a technical term no source uses is drawing on a model's
-    knowledge of the subject, which course-only mode forbids.
-    """
+    """The product's defining rule, as a property rather than an example."""
     _, outcome = run(title, sources, siblings)
     if not outcome.cards:
         return
@@ -110,9 +92,7 @@ def test_no_card_teaches_vocabulary_its_sources_do_not_contain(
     for source in sources:
         vocabulary |= stems(source.text)
 
-    # The question templates' own words plus the fixed sentences the composer
-    # wraps around quoted source text. None of them teaches anything about the
-    # subject, and counting them would make the check fire on every card.
+    # Composer framing, which teaches nothing and would fire on every card.
     framing = stems(
         "what does return keep stand for combine reduce ensure produce exclude "
         "contain consist mean refer used true false which rows row the main "
@@ -237,11 +217,7 @@ def test_every_rating_produces_a_deterministic_transition(rating) -> None:
 
 
 def test_a_review_record_preserves_what_it_replaced() -> None:
-    """History is append-only: every record carries its own before and after.
-
-    Without the previous interval on the record, "this card jumped from six
-    days to a month" is a question nobody can answer after the fact.
-    """
+    """History is append-only: every record carries its own before and after."""
     state = review_state(uuid4(), interval_days=6.0, stability=6.0)
     outcome = submit_review(
         state,
@@ -362,13 +338,7 @@ def test_generated_course_cards_are_labelled_course_source() -> None:
 
 @pytest.mark.parametrize("rating", list(ReviewRating))
 def test_no_review_can_set_mastery(rating) -> None:
-    """Phase 6 observes retrieval. Phase 8 concludes.
-
-    A per-question score is not a mastery judgement, and Phase 7 puts one on
-    assessment evidence where it belongs. What must never appear is a claim
-    about what the student *knows*: this phase's events carry no score at all,
-    and no event from any phase carries a mastery estimate.
-    """
+    """Phase 6 observes retrieval. Phase 8 concludes."""
     banned = ("mastery", "grade", "proficiency", "percentile")
     subject = card()
     state = review_state(

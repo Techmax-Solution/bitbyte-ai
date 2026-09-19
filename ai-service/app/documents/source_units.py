@@ -1,22 +1,4 @@
-"""Source units: the faithful record of what a document actually contains.
-
-A source unit is a traceable portion of the original material - a PDF page, a
-slide, a DOCX section, an OCR region. It preserves the document as it was, and
-nothing more.
-
-This layer sits deliberately between extraction and retrieval:
-
-    Original file -> Source units -> Retrieval chunks -> Embeddings
-
-Keeping them apart means a change of chunking strategy is a re-chunk, not a
-re-extraction, and the original structure stays recoverable. Collapsing the two
-would make the retrieval artefact the only record of the document.
-
-The hard rule of this layer: it records what the document says, never what a
-model knows. A slide reading "Addition / 1 + 1 = 2" produces exactly that. Any
-decomposition into subtraction or multiplication is inference, belongs to
-Course Intelligence, and must be labelled as such there.
-"""
+"""Source units: the faithful record of what a document actually contains."""
 
 from __future__ import annotations
 
@@ -31,19 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import MaterialType, ProcessingState
 
-# Bumped when extraction behaviour changes in a way that alters output. Stored
-# on every unit so content extracted by different versions stays distinguishable
-# and debuggable rather than silently mixed.
+# Stored per unit, so content from different versions stays distinguishable.
 EXTRACTOR_VERSION = "1.0.0"
 
 
 class LocatorType(str, Enum):
-    """How a unit points back into its material.
-
-    Different formats locate content differently, and claiming otherwise
-    fabricates a citation. A DOCX has no reliable page numbers, so it locates by
-    heading path instead.
-    """
+    """How a unit points back into its material."""
 
     PAGE = "page"
     SLIDE = "slide"
@@ -52,11 +27,7 @@ class LocatorType(str, Enum):
 
 
 class ContentType(str, Enum):
-    """What kind of block this is.
-
-    `OTHER` exists so uncertain content is not forced into a confident
-    classification it does not deserve.
-    """
+    """What kind of block this is."""
 
     TITLE = "title"
     HEADING = "heading"
@@ -71,12 +42,7 @@ class ContentType(str, Enum):
 
 
 class ExtractionMethod(str, Enum):
-    """How the text was obtained.
-
-    Kept separate from confidence because the distinction matters on its own:
-    OCR text at 0.99 is still a machine's reading of a picture, and later phases
-    may treat it differently from text the document actually stored.
-    """
+    """How the text was obtained."""
 
     NATIVE = "native"
     OCR = "ocr"
@@ -92,16 +58,7 @@ class ReliabilityBand(str, Enum):
 
 
 class ContentStatistics(BaseModel):
-    """Objective measurements of how much content a unit holds.
-
-    Deliberately separate from extraction confidence. A slide reading only
-    "Multiplication" may extract with perfect confidence while holding almost no
-    instructional content. Conflating the two would let a thin source look
-    well-covered.
-
-    These are measurements, not judgements. Whether a topic is adequately
-    covered is a Course Intelligence decision, not an extraction one.
-    """
+    """Objective measurements of how much content a unit holds."""
 
     character_count: int = 0
     word_count: int = 0
@@ -115,10 +72,7 @@ class ContentStatistics(BaseModel):
 
     @property
     def text_density(self) -> float:
-        """Words per block, as a rough measure of substance.
-
-        A title-only slide scores near 1; a dense paragraph scores far higher.
-        """
+        """Words per block, as a rough measure of substance."""
         blocks = max(
             1,
             self.heading_count
@@ -130,13 +84,7 @@ class ContentStatistics(BaseModel):
 
 
 class SourceUnit(BaseModel):
-    """One traceable portion of an uploaded material.
-
-    Carries both `raw_text` and `normalized_text`: the first is what the parser
-    returned, the second is cleaned for indexing. Keeping both means a
-    normalisation bug can be diagnosed without re-reading the file, and the
-    original remains available if normalisation ever needs revisiting.
-    """
+    """One traceable portion of an uploaded material."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -146,8 +94,7 @@ class SourceUnit(BaseModel):
 
     material_type: MaterialType
     locator_type: LocatorType
-    # 1-indexed, matching what the student sees on the page or in the slide
-    # tray. None only where the format genuinely has no such position.
+    # 1-indexed, as the student sees it. None only where there is no such position.
     locator_value: int | None = None
     heading: str | None = None
     heading_path: str | None = None
@@ -169,11 +116,7 @@ class SourceUnit(BaseModel):
     def reliability(
         self, high: float = 0.85, medium: float = 0.60, usable: float = 0.30
     ) -> ReliabilityBand:
-        """Coarse reliability band.
-
-        Thresholds are parameters rather than constants so they can be tuned
-        from configuration once real material has been measured.
-        """
+        """Coarse reliability band."""
         if self.extraction_confidence >= high:
             return ReliabilityBand.HIGH
         if self.extraction_confidence >= medium:
@@ -183,11 +126,7 @@ class SourceUnit(BaseModel):
         return ReliabilityBand.UNUSABLE
 
     def citation(self) -> str:
-        """Human-readable pointer into the material.
-
-        Never fabricates precision: a DOCX cites its heading path because its
-        page numbers are computed at render time and are not in the file.
-        """
+        """Human-readable pointer into the material."""
         if self.locator_type is LocatorType.SECTION:
             return self.heading_path or self.heading or "section"
         if self.locator_value is None:
@@ -200,11 +139,7 @@ class SourceUnit(BaseModel):
 
 
 class ProcessedDocument(BaseModel):
-    """Document-level outcome of one processing run.
-
-    Summarises what was recovered and what was not, so Laravel can tell the
-    student the truth about their material without reading every unit.
-    """
+    """Document-level outcome of one processing run."""
 
     uuid: UUID = Field(default_factory=uuid4)
     material_uuid: UUID
@@ -252,23 +187,18 @@ def utc_now() -> datetime:
 
 # --- content classification ----------------------------------------------------
 
-# Classification patterns. Each demands corroborating evidence rather than a
-# single suggestive character: a semicolon ending a sentence is not code, and a
-# pipe inside prose is not a table. A wrong label misleads later phases about
-# what the source actually contains, which is worse than no label at all.
+# Each demands corroborating evidence: a semicolon is not code and a pipe is
+# not a table. A wrong label is worse than none.
 
 _FORMULA_HINT = re.compile(
     r"\d+\s*[+\-*/^]\s*\d+\s*=|[=≠≤≥±∑∫∏√∞≈×÷]\s*\d|[a-zA-Z]\s*\^\s*\d|[₀-₉⁰-⁹]"
 )
 
-# SQL or code keywords in a statement-like position, or a line that looks like a
-# declaration. Requires more than one signal so a sentence mentioning "select"
-# in passing is not mistaken for a query.
+# More than one signal, so a sentence mentioning "select" is not a query.
 _CODE_HINT = re.compile(
     r"\b(SELECT\s+[\w*]+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|"
     r"DELETE\s+FROM|CREATE\s+TABLE|JOIN\s+\w+\s+ON)\b"
-    # A declaration must start a line and be followed by a name and a bracket,
-    # so prose opening "Private by default" is not read as a Java field.
+    # So prose opening "Private by default" is not read as a Java field.
     r"|^\s*(def|class|function)\s+\w+\s*[(:]"
     r"|^\s*(import|from)\s+[\w.]+\s*$",
     re.MULTILINE,
@@ -276,18 +206,12 @@ _CODE_HINT = re.compile(
 
 _BULLET_LINE = re.compile(r"^\s*([-•*‣◦]|\d+[.)])\s+", re.MULTILINE)
 
-# A table needs several rows that each split into the same column count, not a
-# stray pipe in a sentence.
+# Several rows of equal column count, not a stray pipe in a sentence.
 _TABLE_ROW = re.compile(r"^[^|\n]*\|[^|\n]*(\|[^|\n]*)*$", re.MULTILINE)
 
 
 def _looks_like_table(text: str) -> bool:
-    """Whether the text is a real delimited table.
-
-    Requires at least three pipe-delimited lines agreeing on column count. A
-    title page carrying "Version 1.0 | 12 September 2026" is prose that happens
-    to contain a pipe, and calling it a table misreports the document.
-    """
+    """Whether the text is a real delimited table."""
     rows = [line for line in text.split(chr(10)) if line.count("|") >= 1]
     if len(rows) < 3:
         return False
@@ -296,12 +220,7 @@ def _looks_like_table(text: str) -> bool:
 
 
 def classify_content(text: str, has_heading: bool = False) -> ContentType:
-    """Best-effort block classification.
-
-    Deliberately conservative: uncertain content becomes PARAGRAPH or OTHER
-    rather than being forced into a confident label. A wrong `FORMULA` tag would
-    mislead later phases about what the source contains.
-    """
+    """Best-effort block classification."""
     stripped = text.strip()
     if not stripped:
         return ContentType.OTHER
@@ -322,10 +241,7 @@ def classify_content(text: str, has_heading: bool = False) -> ContentType:
 
 
 def measure(text: str, image_count: int = 0) -> ContentStatistics:
-    """Objective content statistics for a block of text.
-
-    Counts what is there. Makes no judgement about whether it is enough.
-    """
+    """Objective content statistics for a block of text."""
     lines = [line for line in text.split("\n") if line.strip()]
     bullets = len(_BULLET_LINE.findall(text))
     tables = 1 if _looks_like_table(text) else 0

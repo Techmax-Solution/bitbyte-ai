@@ -1,8 +1,4 @@
-"""Job store wiring.
-
-Chooses the store implementation once, at import, so the API and the worker
-always agree on where jobs live.
-"""
+"""Job store wiring."""
 
 from functools import lru_cache
 
@@ -12,11 +8,7 @@ from app.jobs.store import InMemoryJobStore, JobStore, RedisJobStore
 
 @lru_cache
 def get_job_store() -> JobStore:
-    """Return the configured job store.
-
-    Falls back to the in-memory store only when Redis is not configured, which
-    should be true in tests and never in a deployed environment.
-    """
+    """Return the configured job store."""
     settings = get_settings()
     if not settings.redis_url:
         return InMemoryJobStore()

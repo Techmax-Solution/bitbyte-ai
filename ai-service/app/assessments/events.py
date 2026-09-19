@@ -1,31 +1,4 @@
-"""Assessment evidence, and what happens when a question turns out to be wrong.
-
-A scored answer is the strongest observation this product makes about what a
-student knows. It is still one observation, and this module's job is to
-describe it accurately enough that Phase 8 can weigh it - and to be able to
-take it back.
-
-**Validity is the field that matters.** A question found ambiguous in March
-gave out marks in January, and those marks became evidence. The honest
-response is not to delete the evidence, which would rewrite a past nobody can
-audit, but to mark it invalid so that Phase 8 recomputes without it and the
-history still says what happened. Three states carry that:
-
-- `valid` - a clean answer to a question that passed every check.
-- `disputed` - the question has been reported, or the gate flagged it. Not an
-  admission that anything is wrong; most reports are not upheld. But
-  continuing to treat it as unquestionable while it is under review is the
-  quiet failure this state exists to prevent.
-- `invalid` - the question is confirmed broken. The evidence stays in the
-  record and stops counting.
-
-The event type is the one Phase 5 defined and Phase 6 extended, not a third.
-Phase 8 should have one stream to read, with one validity rule.
-
-Nothing here computes mastery. `score` on an event is the mark for one
-question, which is a fact; what it implies is a judgement, and it needs more
-than one question to make.
-"""
+"""Assessment evidence, and what happens when a question turns out to be wrong."""
 
 from __future__ import annotations
 
@@ -58,9 +31,7 @@ from app.tutor.schemas import (
 logger = structlog.get_logger(__name__)
 
 
-# Which evidence source each assessment type reports as. Kept distinct so Phase
-# 8 can weigh a quality-gated topic quiz above a lesson-embedded check without
-# reading metadata to find out which it has.
+# Distinct, so Phase 8 can weigh a gated quiz above a lesson check directly.
 _SOURCES: dict[AssessmentType, EvidenceSource] = {
     AssessmentType.KNOWLEDGE_CHECK: EvidenceSource.LESSON_KNOWLEDGE_CHECK,
     AssessmentType.TOPIC_QUIZ: EvidenceSource.TOPIC_QUIZ,
@@ -76,15 +47,7 @@ def _strength(
     assessment_type: AssessmentType,
     policy: AssessmentPolicy,
 ) -> EvidenceStrength:
-    """How much one marked answer is worth.
-
-    STRONG is reachable here, and only here in the whole product: a correct,
-    unaided answer to a quality-gated question on a scored quiz is the best
-    evidence this system collects. Everything that undermines that - a hint, a
-    shaky question, a badly-read source, a partial mark - pulls it down, and a
-    knowledge check never reaches it at all because a question asked
-    mid-explanation is a learning aid rather than a measurement.
-    """
+    """How much one marked answer is worth."""
     if evaluation.correctness in {
         CorrectnessState.NOT_ANSWERED,
         CorrectnessState.UNCLEAR,
@@ -92,14 +55,12 @@ def _strength(
         return EvidenceStrength.NONE
 
     if evaluation.correctness is CorrectnessState.INCORRECT:
-        # A wrong answer is real evidence of a gap. It is not a measurement of
-        # knowledge, and it is what makes misconception repair possible.
+        # Evidence of a gap, not a measurement, and what makes repair possible.
         return EvidenceStrength.WEAK
 
     scored = assessment_type in policy.evidence.scored_types
     if not scored:
-        # A lesson-embedded check. Phase 5 already established that these are
-        # lower-strength, and this keeps the two phases agreeing.
+        # Phase 5 already established these are lower-strength; this agrees with it.
         return EvidenceStrength.WEAK
 
     if evaluation.correctness is CorrectnessState.PARTIALLY_CORRECT:
@@ -110,8 +71,7 @@ def _strength(
     if evaluation.hint_used:
         strength = EvidenceStrength.MODERATE
     if question.quality_confidence.value == "low":
-        # An answer to a question the gate was unsure about is shaky evidence
-        # however cleanly it was marked.
+        # Shaky evidence however cleanly it was marked.
         strength = EvidenceStrength.MODERATE
     if evaluation.evidence_validity is not EvidenceValidity.VALID:
         strength = EvidenceStrength.WEAK
@@ -122,11 +82,7 @@ def _strength(
 
 
 def _source_quality(question: Question) -> str:
-    """The weakest reliability among the question's sources.
-
-    The weakest rather than the mean: a question is only as defensible as the
-    worst page behind it, and averaging hides the page somebody will dispute.
-    """
+    """The weakest reliability among the question's sources."""
     if not question.source_refs:
         return "unknown"
     order = {"unusable": 0, "low": 1, "medium": 2, "high": 3}
@@ -143,14 +99,7 @@ def build_evidence_event(
     elapsed_hours: float | None = None,
     policy: AssessmentPolicy | None = None,
 ) -> EvidenceEventProposal:
-    """One marked answer, offered to Phase 8.
-
-    Carries what happened and nothing about what it means. The metadata is what
-    makes the observation usable later: without the skill type, the difficulty
-    and the question's quality confidence, a consumer cannot tell a hard
-    application question answered unaided from a recall item on a page the
-    extractor barely read.
-    """
+    """One marked answer, offered to Phase 8."""
     active = policy or get_policy()
     strength = _strength(question, evaluation, snapshot.assessment_type, active)
 
@@ -214,14 +163,7 @@ def build_evidence_event(
 def apply_report(
     report: QuestionReport, question: Question
 ) -> ReportOutcome:
-    """What a student's report changes.
-
-    Not an admission that the report is right - most are not upheld. What
-    changes is that the question stops being delivered and its evidence enters
-    `disputed` until somebody looks. The alternative, continuing to treat
-    evidence as unquestionable while its question is under review, is a quiet
-    way of being wrong at scale.
-    """
+    """What a student's report changes."""
     outcome = ReportOutcome(
         question_uuid=question.uuid,
         question_validity=QuestionValidity.REPORTED,
@@ -244,21 +186,14 @@ def apply_report(
 def invalidate(
     request: InvalidationRequest, question: Question
 ) -> InvalidationOutcome:
-    """Confirm a question is broken.
-
-    Nothing is deleted. The question stops being delivered, its evidence turns
-    invalid, and the history stays readable - which is what lets Phase 8
-    recompute rather than being handed a different past.
-    """
+    """Confirm a question is broken."""
     outcome = InvalidationOutcome(
         question_uuid=question.uuid,
         question_validity=QuestionValidity.INVALID,
         deliverable=False,
         invalidated_evidence_uuids=list(request.affected_evidence_uuids),
         evidence_validity=EvidenceValidity.INVALID,
-        # A quiz whose score included a broken question is worth recomputing,
-        # because the student's mark should not depend on an item nobody
-        # stands behind.
+        # A mark should not depend on an item nobody stands behind.
         rescore_required=request.rescore_attempts
         and bool(request.affected_evidence_uuids),
         note=request.note
@@ -280,12 +215,7 @@ def invalidate_events(
     question_uuid: UUID,
     validity: EvidenceValidity = EvidenceValidity.INVALID,
 ) -> list[EvidenceEventProposal]:
-    """Re-mark the evidence a broken question produced.
-
-    Returns copies with the new validity rather than mutating, so a caller
-    comparing before and after has both - which is the whole point of keeping
-    an audit trail instead of a current value.
-    """
+    """Re-mark the evidence a broken question produced."""
     updated: list[EvidenceEventProposal] = []
     for event in events:
         if event.question_uuid == question_uuid:
@@ -305,11 +235,7 @@ def valid_events(events: list[EvidenceEventProposal]) -> list[EvidenceEventPropo
 
 
 def summarise(events: list[EvidenceEventProposal]) -> dict[str, int]:
-    """Counts for metrics and logging.
-
-    Counts rather than scores. A summary reporting "72%" would be a mastery
-    calculation wearing a different name.
-    """
+    """Counts for metrics and logging."""
     return {
         "events": len(events),
         "valid": sum(1 for e in events if e.validity == "valid"),

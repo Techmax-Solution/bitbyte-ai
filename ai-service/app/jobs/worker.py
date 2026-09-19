@@ -1,17 +1,4 @@
-"""Job worker.
-
-Pulls jobs from the store, dispatches them to a registered handler, and records
-the outcome. Handlers are registered per JobType; each phase adds its own.
-
-Two behaviours worth noting, because they are contract commitments rather than
-implementation details:
-
-- A handler may return PARTIAL. That is a success state meaning some of the work
-  succeeded and the rest is honestly reported as incomplete, e.g. a PDF where
-  three pages were unreadable.
-- Only errors explicitly marked retryable are retried. An unreadable file is not
-  retryable and must fail fast rather than burn three attempts.
-"""
+"""Job worker."""
 
 from __future__ import annotations
 
@@ -31,10 +18,7 @@ logger = structlog.get_logger(__name__)
 
 
 class JobFailure(Exception):
-    """Raised by a handler to fail a job with a user-safe code.
-
-    `code` is stable and displayable; it must never contain student material.
-    """
+    """Raised by a handler to fail a job with a user-safe code."""
 
     def __init__(self, code: str, detail: str | None = None, retryable: bool = False):
         super().__init__(code)
@@ -44,11 +28,7 @@ class JobFailure(Exception):
 
 
 class HandlerResult:
-    """Outcome of a handler.
-
-    `partial` signals that the work succeeded incompletely and the gaps are
-    described in the result payload.
-    """
+    """Outcome of a handler."""
 
     def __init__(self, data: dict[str, Any], partial: bool = False) -> None:
         self.data = data
@@ -81,11 +61,7 @@ def _touch(job: JobStatus, **updates: object) -> JobStatus:
 
 
 def process_job(job: JobStatus, store: JobStore) -> JobStatus:
-    """Run one job to a terminal state, or requeue it for another attempt.
-
-    Every log line carries the correlation id so a support query can be traced
-    across Laravel and the AI service without the student repeating anything.
-    """
+    """Run one job to a terminal state, or requeue it for another attempt."""
     settings = get_settings()
     log = logger.bind(
         job_uuid=str(job.job_uuid),
@@ -159,11 +135,7 @@ def run_worker(
     max_jobs: int | None = None,
     idle_sleep_seconds: float = 0.0,
 ) -> int:
-    """Consume jobs until `max_jobs` is reached, or forever if it is None.
-
-    `max_jobs` exists so tests and one-shot runs can bound the loop.
-    Returns the number of jobs processed.
-    """
+    """Consume jobs until `max_jobs` is reached, or forever if it is None."""
     processed = 0
     logger.info("worker.started", max_jobs=max_jobs)
 

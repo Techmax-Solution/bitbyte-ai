@@ -1,9 +1,4 @@
-"""Evidence resolver tests.
-
-These encode the product's central promise: the system knows when the uploaded
-material cannot support an answer. Every case here is one the spec names as
-mandatory, because each is a way a confident wrong answer gets produced.
-"""
+"""Evidence resolver tests."""
 
 from uuid import uuid4
 
@@ -84,12 +79,7 @@ def test_a_taught_fact_is_fully_supported() -> None:
 
 
 def test_multiplication_is_unsupported_when_only_addition_is_taught() -> None:
-    """The product's defining case.
-
-    Retrieval will return the addition page because arithmetic vocabulary
-    overlaps. Without this check that near-miss becomes a confident answer with
-    a citation to a page that never mentions multiplication.
-    """
+    """The product's defining case."""
     assessment = resolve("Explain multiplication", [result(ADDITION)])
 
     assert assessment.support_status is SupportStatus.UNSUPPORTED

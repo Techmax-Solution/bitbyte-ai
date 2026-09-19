@@ -1,22 +1,4 @@
-"""Teaching signals.
-
-Whether material *explains* a topic, as opposed to merely naming it.
-
-The naive measure is volume, and it is wrong in both directions. Two concise
-slides carrying a definition and a worked example teach a topic perfectly well.
-Fifty paragraphs that mention it in passing teach nothing. Counting words would
-score those the wrong way round.
-
-So this counts **kinds** of teaching instead: does anything define the topic,
-explain why, show an example, lay out a procedure, contrast it with something
-else, enumerate its properties? A topic supported by four different kinds of
-explanation is taught from several angles. One supported by forty sentences of
-the same kind is not.
-
-Signals are only counted inside sentences that actually mention the topic.
-Without that, a long passage retrieved on weak similarity would contribute its
-definitions and examples to a topic it never discusses.
-"""
+"""Teaching signals."""
 
 from __future__ import annotations
 
@@ -39,13 +21,9 @@ class SignalKind(str, Enum):
     ENUMERATES = "enumerates"
 
 
-# A definition names the thing and says what it is. The patterns below are the
-# forms that actually appear in lecture material, rather than every form a
-# definition could theoretically take.
+# The forms that actually appear in lecture material, not every possible one.
 _DEFINES = re.compile(
-    # "X is a Y" and the bare "X is Y", which is the commonest form in lecture
-    # material: "Multiplication is repeated addition." Requiring an article
-    # would miss most real definitions.
+    # The bare "X is Y" is commonest: requiring an article misses most of them.
     r"\b(is|are)\s+(a|an|the)\b"
     r"|\b(is|are|means)\s+\w+"
     r"|\bis\s+defined\s+as\b"
@@ -83,14 +61,9 @@ _CONTRASTS = re.compile(
     re.IGNORECASE,
 )
 
-# Worked arithmetic, equations and code are examples even without a cue word.
-# "4 x 3 = 4 + 4 + 4 = 12" demonstrates multiplication without saying "for
-# example", and refusing to count it would misjudge exactly the material the
-# acceptance tests use.
+# "4 x 3 = 4 + 4 + 4 = 12" demonstrates multiplication without a cue word.
 _WORKED = re.compile(
-    # "x" is included as a multiplication sign because that is how it is typed
-    # in plain text. Requiring digits on both sides keeps it from matching the
-    # variable x.
+    # Digits on both sides keep "x" from matching the variable x.
     r"\d+\s*[+\-*/×÷^x]\s*\d+\s*=|[a-zA-Z]\s*=\s*[^=]|\bSELECT\b.+\bFROM\b",
     re.IGNORECASE,
 )
@@ -118,11 +91,7 @@ class TeachingSignals:
 
     @property
     def depth(self) -> int:
-        """How many distinct kinds of teaching are present.
-
-        Distinct kinds, not occurrences. This is the single decision that keeps
-        volume from masquerading as quality.
-        """
+        """How many distinct kinds of teaching are present."""
         return len(self.kinds)
 
     @property
@@ -145,28 +114,12 @@ class TeachingSignals:
 
     @property
     def is_teachable(self) -> bool:
-        """Whether a student could learn the topic from this.
-
-        Requires both halves: knowing what something is without seeing it used
-        is not enough, and seeing examples of something never defined is not
-        either.
-        """
+        """Whether a student could learn the topic from this."""
         return self.is_explained and self.is_demonstrated
 
 
 def _relevant_text(result: SearchResult, terms: list[str]) -> str:
-    """The part of a retrieved chunk that is actually about the topic.
-
-    A chunk headed with the topic is about it in full, so the whole text counts:
-    a worked example on a slide titled "Multiplication" is teaching
-    multiplication whether or not it repeats the word.
-
-    Otherwise only sentences naming the topic count, plus the one immediately
-    following each. That adjacency matters because an example almost always
-    trails its definition without restating the term - "Multiplication is
-    repeated addition. 4 x 3 = 4 + 4 + 4 = 12." - and dropping the second
-    sentence would lose exactly the evidence that makes the topic teachable.
-    """
+    """The part of a retrieved chunk that is actually about the topic."""
     if not terms:
         return ""
 
@@ -186,17 +139,7 @@ def _relevant_text(result: SearchResult, terms: list[str]) -> str:
 
 
 def is_about(result: SearchResult, terms: list[str]) -> bool:
-    """Whether a retrieved chunk names the topic anywhere at all.
-
-    Retrieval ranks by similarity, so a query for Subtraction happily returns
-    the page about Addition. That page is not evidence about subtraction, and
-    counting it as any is the difference between reporting a topic as missing
-    and reporting it as mentioned - which is the difference between telling a
-    student their materials do not cover something and implying they do.
-
-    A matching heading counts even when the body is empty, so a slide titled
-    with the topic and holding only an unreadable diagram is still about it.
-    """
+    """Whether a retrieved chunk names the topic anywhere at all."""
     heading = f"{result.heading or ''} {result.heading_path or ''}".lower()
     if any(term in heading for term in terms):
         return True
@@ -219,8 +162,7 @@ def detect_signals(topic: str, results: list[SearchResult]) -> TeachingSignals:
     for result in results:
         window = _relevant_text(result, terms)
         if not window.strip():
-            # Retrieved on similarity but never names the topic; its teaching
-            # belongs to some other subject.
+            # Its teaching belongs to some other subject.
             if result.metadata.get("has_unread_visuals"):
                 signals.has_unread_visual = True
             continue
@@ -244,8 +186,7 @@ def detect_signals(topic: str, results: list[SearchResult]) -> TeachingSignals:
         if len(_BULLET.findall(result.text)) >= 3:
             signals.kinds.add(SignalKind.ENUMERATES)
 
-        # A content type can be a teaching signal on its own: a table contrasts,
-        # a formula demonstrates, whatever words surround it.
+        # A table contrasts and a formula demonstrates, whatever words surround them.
         structural = _STRUCTURAL_SIGNALS.get(result.content_type)
         if structural is not None:
             signals.kinds.add(structural)

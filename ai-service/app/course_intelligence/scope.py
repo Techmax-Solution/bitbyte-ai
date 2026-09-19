@@ -1,30 +1,4 @@
-"""Scope classification.
-
-Answers "is this topic part of the course?", which is a different question from
-"can it be learned from the uploaded material?". Coverage answers the second one
-and lives next door in `coverage.py`. Keeping them apart is the point of the
-whole phase: a syllabus listing Multiplication settles scope and settles nothing
-about coverage, and collapsing the two is how a study plan sends a student to
-revise a topic their materials never teach.
-
-Scope is a claim about authority, so it is decided by *who said so* rather than
-by how much was said:
-
-    the syllabus declares it             confirmed_scope
-    the lecturer taught it               probable_scope
-    only the student's own notes name it inferred_scope
-    the student removed it               not_in_scope
-    nothing in the course anchors it     unknown
-
-The student's decision sits above every kind of evidence. An excluded topic
-stays excluded no matter how much new material arrives, because the alternative
-is a system that quietly overrules the person it is working for.
-
-Nothing here is ever upgraded on a fuzzy match. "Normalisation" in the syllabus
-and "Normalization" on a slide are recorded as a likely pair and left as two
-topics, since merging them would silently pick one spelling and discard the
-other.
-"""
+"""Scope classification."""
 
 from __future__ import annotations
 
@@ -46,47 +20,33 @@ from app.course_intelligence.vocabulary import match_key, merge_key
 
 logger = structlog.get_logger(__name__)
 
-# A syllabus is the course author speaking, so it is nearly certain. The small
-# reservation left is for a syllabus that parsed imperfectly, not for doubt
-# about its authority.
+# The course author speaking. The reservation is for imperfect parsing only.
 CONFIRMED_CONFIDENCE = 0.95
 
-# The lecturer taught it under a title the syllabus spells differently. More
-# than an undeclared topic, less than a declaration.
+# More than an undeclared topic, less than a declaration.
 VARIANT_CONFIDENCE = 0.8
 
-# The lecturer built a heading around it. Strong evidence of a real course
-# topic, though a lecturer may also cover background the course never assesses.
+# Strong, though a lecturer may cover background the course never assesses.
 PROBABLE_CONFIDENCE = 0.7
 
-# It was examined once. Good evidence, weaker than the current syllabus because
-# papers age and courses change.
+# Weaker than the current syllabus: papers age and courses change.
 EXAMINED_CONFIDENCE = 0.6
 
-# Only the student's own uploads name it. It may be a course topic; it may be
-# something they read around the subject.
+# May be a course topic, may be something they read around the subject.
 INFERRED_CONFIDENCE = 0.4
 
-# Ceiling for a decision resting entirely on badly extracted pages. Scope read
-# off an unreliable heading may be scope read off a misrecognised word.
+# Scope read off an unreliable heading may be read off a misrecognised word.
 LOW_RELIABILITY_CAP = 0.5
 
 _WEAK_RELIABILITY = frozenset({"low", "unusable"})
 
-# Material types that describe the course rather than teach it, and so cannot
-# stand in for a lecturer's own teaching material.
+# They describe the course; they cannot stand in for teaching material.
 _NON_TEACHING = frozenset({MaterialType.COURSE_OUTLINE, MaterialType.PAST_QUESTIONS})
 
 
 @dataclass
 class ScopeDecision:
-    """Where a topic stands, and why it stands there.
-
-    `reason` is kept separate from `status` so a decision can be explained
-    without being re-derived. Two topics can both be `probable_scope` because a
-    lecturer taught them, and only one of them because the syllabus never
-    mentions it.
-    """
+    """Where a topic stands, and why it stands there."""
 
     status: ScopeStatus
     reason: str
@@ -106,11 +66,7 @@ class ScopeDecision:
 
 @dataclass
 class ScopeContext:
-    """What the course as a whole knows about its own boundaries.
-
-    Built once per proposal, because scope is a course-level judgement: whether
-    a heading counts as evidence depends on what else the course contains.
-    """
+    """What the course as a whole knows about its own boundaries."""
 
     outline_keys: set[str] = field(default_factory=set)
     outline_titles_by_match: dict[str, str] = field(default_factory=dict)
@@ -120,22 +76,12 @@ class ScopeContext:
 
     @property
     def has_outline(self) -> bool:
-        """Whether a syllabus was uploaded *and* parsed into topics.
-
-        An outline that yielded nothing is not an outline for this purpose. It
-        is usually a two-column PDF that extracted badly, and treating it as a
-        complete declaration of scope would mark every real topic as undeclared.
-        """
+        """Whether a syllabus was uploaded *and* parsed into topics."""
         return bool(self.outline_keys)
 
     @property
     def has_scope_anchor(self) -> bool:
-        """Whether anything in the course can establish scope at all.
-
-        A course holding nothing but the student's own notes has no authority to
-        appeal to. Topics there are `unknown` rather than `inferred`, because an
-        inference has to be drawn from something.
-        """
+        """Whether anything in the course can establish scope at all."""
         return self.has_outline or self.has_lecturer_material
 
 
@@ -145,21 +91,13 @@ def build_context(
     confirmed_map: ConfirmedMap | None = None,
     student_material_uuids: set[UUID] | None = None,
 ) -> ScopeContext:
-    """Gather the course-level facts every scope decision depends on.
-
-    `student_material_uuids` must come from Laravel, which knows who uploaded
-    what. Unmarked material is treated as the lecturer's, matching the ordinary
-    case where a student uploads their lecturer's slides. When Laravel sends
-    nothing, personal notes read as course material, so the set is a real
-    contract item rather than an optimisation.
-    """
+    """Gather the course-level facts every scope decision depends on."""
     student = set(student_material_uuids or ())
     context = ScopeContext(student_material_uuids=student)
 
     for item in outline_items:
         context.outline_keys.add(item.key)
-        # First spelling wins, so a syllabus that lists a topic twice does not
-        # depend on which entry happened to be parsed last.
+        # First spelling wins, so a duplicate entry does not decide the outcome.
         context.outline_titles_by_match.setdefault(match_key(item.title), item.title)
 
     for candidate in candidates or ():
@@ -174,9 +112,7 @@ def build_context(
         for topic in confirmed_map.topics:
             if not topic.excluded:
                 continue
-            # Both keys are recorded: `origin_key` survives a rename, and the
-            # title catches a topic the student added themselves, which never
-            # had an origin key to begin with.
+            # origin_key survives a rename; the title catches a student-added topic.
             if topic.origin_key:
                 context.excluded_keys.add(topic.origin_key)
             context.excluded_keys.add(merge_key(topic.title))
@@ -206,12 +142,7 @@ def _partition_sources(
 
 
 def _temper(candidate: TopicCandidate, decision: ScopeDecision) -> ScopeDecision:
-    """Lower a decision resting entirely on badly extracted pages.
-
-    The status is left alone: a syllabus is still a syllabus even if it scanned
-    poorly. Only the confidence moves, because the word the decision was read
-    from may not be the word on the page.
-    """
+    """Lower a decision resting entirely on badly extracted pages."""
     evidence = candidate.evidence
     if not evidence:
         return decision
@@ -228,9 +159,7 @@ def classify_scope(candidate: TopicCandidate, context: ScopeContext) -> ScopeDec
     """Decide whether one topic is part of the course, and on whose authority."""
     key = candidate.key
 
-    # The student's own decision outranks every kind of evidence, including new
-    # material arriving under the original title. Anything else would mean the
-    # system quietly overruling the person it works for.
+    # Anything else means quietly overruling the person the system works for.
     if key in context.excluded_keys:
         return ScopeDecision(
             status=ScopeStatus.NOT_IN_SCOPE,
@@ -238,8 +167,7 @@ def classify_scope(candidate: TopicCandidate, context: ScopeContext) -> ScopeDec
             confidence=1.0,
         )
 
-    # A topic the system grouped for itself can never rise above inferred, no
-    # matter what it was grouped from. Only a document can declare scope.
+    # Only a document can declare scope.
     if candidate.origin is TopicOrigin.GENERATED:
         return _temper(
             candidate,
@@ -267,9 +195,7 @@ def classify_scope(candidate: TopicCandidate, context: ScopeContext) -> ScopeDec
 
     if lecturer:
         if near:
-            # Almost certainly the declared topic under another spelling. Worth
-            # more confidence than an undeclared topic, and still two separate
-            # entries until the student says otherwise.
+            # Worth more than an undeclared topic, still a separate entry.
             decision = ScopeDecision(
                 status=ScopeStatus.PROBABLE_SCOPE,
                 reason="taught_under_a_variant_of_a_declared_title",
@@ -290,9 +216,7 @@ def classify_scope(candidate: TopicCandidate, context: ScopeContext) -> ScopeDec
         return _temper(candidate, decision)
 
     if examined:
-        # Examined but absent from the syllabus is genuinely useful to know: it
-        # is either a topic the outline omitted or a paper from an older version
-        # of the course, and only the student can tell which.
+        # Either the outline omitted it or the paper is old, and only the student knows.
         flags = [ReviewFlag.OUT_OF_SYLLABUS] if context.has_outline else []
         return _temper(
             candidate,

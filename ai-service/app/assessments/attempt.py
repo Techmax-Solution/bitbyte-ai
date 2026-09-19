@@ -1,29 +1,4 @@
-"""Running an attempt.
-
-Start, answer, resume, finish - and the two rules that make a quiz trustworthy
-while it is being taken.
-
-**The quiz does not change underneath the student.** When an attempt starts,
-the questions, their order and the order of their options are frozen into a
-snapshot. Nothing is regenerated mid-attempt, and a question revalidated or
-reshuffled while somebody is halfway through would mean they answered a
-different quiz from the one being marked. A refresh is safe by construction:
-question three stays question three, and option B stays option B.
-
-**Answer material does not leave before it may.** The expected answer, the
-rubric and which option is correct all live on the question because marking
-needs them, and all three are stripped from anything a client sees until the
-feedback policy allows it. A quiz that reveals its key to the network tab is
-not an assessment.
-
-Idempotency is the third thing, and it works the same way as everywhere else in
-this service: the caller chooses a `submission_uuid` before sending, the
-applied ones travel on the snapshot, and a retry is recognised rather than
-marked twice. Marking twice would double a score and emit two observations of
-one event, which is the shape a dropped connection takes.
-
-Nothing here computes mastery. A quiz result is a fact about a quiz.
-"""
+"""Running an attempt."""
 
 from __future__ import annotations
 
@@ -62,13 +37,7 @@ MAX_APPLIED_SUBMISSIONS = 200
 
 
 def _shuffled(option_uuids: list[UUID], seed: str) -> list[UUID]:
-    """A stable display order for one question's options.
-
-    Derived from a seed rather than drawn at random, so the order is fixed for
-    the life of the attempt and reproducible afterwards. Storing "the answer is
-    option A" would make shuffling impossible; ordering by a hash of the seed
-    and the option's identity makes it free.
-    """
+    """A stable display order for one question's options."""
     return sorted(
         option_uuids,
         key=lambda uuid: hashlib.sha256(f"{seed}:{uuid}".encode()).hexdigest(),
@@ -81,13 +50,7 @@ def start_attempt(
     attempt_uuid: UUID | None = None,
     shuffle: bool = True,
 ) -> AttemptSnapshot:
-    """Freeze the quiz for one student.
-
-    The snapshot is what the attempt is marked against, so it records the
-    policy in force as well as the questions: a feedback policy changed
-    mid-term must not retroactively reveal answers in an attempt already under
-    way.
-    """
+    """Freeze the quiz for one student."""
     attempt = attempt_uuid or uuid4()
     seed = str(attempt)
 
@@ -97,8 +60,7 @@ def start_attempt(
         order = (
             _shuffled(option_uuids, f"{seed}:{question.uuid}")
             if shuffle and question.question_type.value != "true_false"
-            # True/false reads wrongly shuffled: "False, True" is a needless
-            # stumble over a question that is not about reading order.
+            # "False, True" is a needless stumble over a question about neither.
             else option_uuids
         )
         questions.append(
@@ -137,14 +99,7 @@ def redact(
     snapshot: AttemptSnapshot,
     revealed: bool = False,
 ) -> Question:
-    """The question as a client may see it.
-
-    Strips the expected answer, the rubric, the per-option correctness and the
-    explanation until the feedback policy allows them. Called on the way out
-    rather than left to the caller, because "remember to strip the answer key"
-    is the kind of instruction that gets followed everywhere except one
-    endpoint.
-    """
+    """The question as a client may see it."""
     if revealed or snapshot.feedback_policy.reveals_before_submission:
         may_reveal = revealed
     else:
@@ -174,8 +129,7 @@ def redact(
                 )
                 for option in options
             ],
-            # Source references are answer material for a question whose
-            # answer is a quoted sentence, so they wait too.
+            # Answer material when the answer is a quoted sentence, so they wait too.
             "source_refs": [],
         }
     )
@@ -197,12 +151,7 @@ def submit_answer(
     submission: AnswerSubmission,
     policy: AssessmentPolicy | None = None,
 ) -> tuple[AttemptSnapshot, EvaluationOutcome]:
-    """Mark one answer, once.
-
-    Returns the snapshot unchanged with `duplicate` set when the submission has
-    already been applied. That is a success, not an error: the caller retried
-    and the service declined to score the same answer twice.
-    """
+    """Mark one answer, once."""
     active = policy or get_policy()
 
     if submission.submission_uuid in snapshot.applied_submission_uuids:
@@ -234,8 +183,7 @@ def submit_answer(
     )
 
     events = []
-    # An ungradable answer is not evidence. Nobody judged it, and recording it
-    # as a wrong answer would manufacture an observation out of an absence.
+    # Nobody judged it; recording it would make an observation out of an absence.
     if evaluation.is_gradable and evaluation.correctness is not (
         CorrectnessState.NOT_ANSWERED
     ):
@@ -245,8 +193,7 @@ def submit_answer(
 
     withheld = not may_reveal_feedback(snapshot)
     outcome = EvaluationOutcome(
-        # The record Laravel persists, and the view it may forward. They differ
-        # only while the feedback policy says the answer stays hidden.
+        # They differ only while the feedback policy says the answer stays hidden.
         evaluation=evaluation,
         student_view=_withhold(evaluation) if withheld else evaluation,
         evidence_events=events,
@@ -266,12 +213,7 @@ def submit_answer(
 
 
 def _withhold(evaluation: QuestionEvaluation) -> QuestionEvaluation:
-    """The evaluation with everything that reveals the answer removed.
-
-    The mark is computed and stored; what the student sees is that their answer
-    was recorded. Sending the correctness back under a feedback-after-quiz
-    policy would let anybody read the key one question at a time.
-    """
+    """The evaluation with everything that reveals the answer removed."""
     return evaluation.model_copy(
         update={
             "correctness": CorrectnessState.NOT_ANSWERED
@@ -288,12 +230,7 @@ def _withhold(evaluation: QuestionEvaluation) -> QuestionEvaluation:
 
 
 def resume(snapshot: AttemptSnapshot) -> tuple[AttemptSnapshot, list[UUID]]:
-    """Pick up an interrupted attempt.
-
-    Nothing already submitted is repeated and nothing is lost: the answers are
-    Laravel's, and what comes back is the part of the quiz never reached, in
-    the order it was frozen in.
-    """
+    """Pick up an interrupted attempt."""
     remaining = snapshot.remaining_question_uuids
     updated = snapshot.model_copy(update={"status": AttemptStatus.IN_PROGRESS})
 
@@ -313,13 +250,7 @@ def build_result(
     evidence_events: list | None = None,
     invalidated_question_uuids: list[UUID] | None = None,
 ) -> QuizResult:
-    """Assemble the result of a finished attempt.
-
-    Invalidated questions are excluded from the score rather than marked wrong.
-    A student who answered a broken question should not be penalised for it,
-    and should not be credited for it either - it simply is not part of what
-    the quiz measured.
-    """
+    """Assemble the result of a finished attempt."""
     excluded = set(invalidated_question_uuids or [])
     by_uuid = {question.uuid: question for question in quiz.questions}
 
@@ -391,8 +322,7 @@ def build_result(
         misconceptions=misconceptions,
         evidence_events=list(evidence_events or []),
         source_refs=source_refs[:10],
-        # A recommendation to Laravel and Phase 4, never a plan. Phase 7 does
-        # not rewrite anybody's mission.
+        # A recommendation, never a plan: Phase 7 does not rewrite a mission.
         recommended_review_targets=review_targets,
         completed=True,
     )
@@ -411,11 +341,7 @@ def build_result(
 
 
 def deliverable_questions(quiz: Quiz) -> list[Question]:
-    """The questions in a quiz that may actually be shown.
-
-    Checked at delivery as well as at composition, because a question can be
-    invalidated between a quiz being built and a student opening it.
-    """
+    """The questions in a quiz that may actually be shown."""
     return [
         question
         for question in quiz.questions

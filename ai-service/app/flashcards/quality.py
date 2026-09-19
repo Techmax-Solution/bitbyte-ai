@@ -1,33 +1,4 @@
-"""The card quality gate.
-
-What stops a candidate becoming a card.
-
-Most of what makes a deck good is what never reaches it. A rejected candidate
-costs nothing; a published card that is ambiguous, unsupported, duplicated or
-trivial costs the student the seconds they spend on it, and - far worse - a
-little of their willingness to believe the rest of the deck. So the gate is
-deliberately strict, and every rejection carries a stable reason code so the
-mix can be watched rather than guessed at.
-
-Eight checks, in the order that catches the worst failures soonest:
-
-1. **Source support** - is the answer actually in the cited page? This is the
-   one that matters. An unsupported answer is the product's defining failure
-   and it is invisible to a student, who has no way to know the lecturer never
-   said it.
-2. **Provenance validity** - does the citation point at a chunk that was
-   retrieved? A reference to a page nobody read is fabricated.
-3. **Source reliability** - was the page read well enough to assert from?
-4. **Answer leakage** - does the question contain its own answer?
-5. **Focus** - is this one question or five?
-6. **Clarity** - is it answerable as written?
-7. **Triviality** - does answering it teach anything?
-8. **Duplication** - is an equivalent card already active?
-
-Answer leakage gets two independent checks because the statistical one alone
-misses the commonest shape: a declarative sentence stating the fact, followed
-by a question asking for it. That reads as a question and is a free answer.
-"""
+"""The card quality gate."""
 
 from __future__ import annotations
 
@@ -64,8 +35,7 @@ _BROAD = re.compile(
     re.IGNORECASE,
 )
 
-# An instruction rather than a question. "Explain normalization." is an essay
-# prompt; a card asks something with a retrievable answer.
+# "Explain normalization." is an essay prompt, not a card with an answer.
 _IMPERATIVE = re.compile(
     r"^\s*(explain|describe|discuss|outline|summarise|summarize|elaborate)\b",
     re.IGNORECASE,
@@ -85,13 +55,7 @@ _NUMERIC = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
 
 
 def _declarative_prefix(question: str) -> bool:
-    """Whether the question states something before asking for it.
-
-    "INNER JOIN returns matching rows. What does INNER JOIN return?" is the
-    canonical leak, and no term-overlap threshold catches it reliably because
-    the sentence that gives the answer away is phrased differently from the
-    answer stored on the card.
-    """
+    """Whether the question states something before asking for it."""
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", question) if p.strip()]
     if len(parts) < 2:
         return False
@@ -100,12 +64,7 @@ def _declarative_prefix(question: str) -> bool:
 
 
 class DuplicateIndex:
-    """The cards already in play, for comparison.
-
-    Holds both existing cards and candidates accepted earlier in the same run,
-    because a generation batch can duplicate itself just as easily as it can
-    duplicate what Laravel already stores.
-    """
+    """The cards already in play, for comparison."""
 
     def __init__(self, policy: QualityPolicy) -> None:
         self.policy = policy
@@ -129,17 +88,7 @@ class DuplicateIndex:
     def find(
         self, candidate: FlashcardCandidate
     ) -> tuple[UUID | None, float] | None:
-        """The closest equivalent already present, if any.
-
-        Two rules rather than one. A question this similar is the same question
-        however the answers are worded; and a somewhat similar question with
-        effectively the same answer is the same card asked differently, which
-        is the case a single threshold misses.
-
-        Meaning is not merged when it differs: a comparison card and a factual
-        card about the same concept share vocabulary and have very different
-        answers, so the answer similarity keeps them apart.
-        """
+        """The closest equivalent already present, if any."""
         question_keys = stems(candidate.question)
         answer_keys = stems(candidate.answer)
         policy = self.policy
@@ -164,15 +113,7 @@ class DuplicateIndex:
 def _source_text_for(
     candidate: FlashcardCandidate, source_texts: dict[UUID, str]
 ) -> str:
-    """The text the card claims to come from.
-
-    Every chunk the card cites, and nothing else. Checking against the whole
-    retrieval set would let a card cite page 5 while drawing its answer from
-    page 12 - a fabricated citation wearing a real one's clothes. Checking
-    against only one chunk is the opposite error: a comparison card honestly
-    draws on two pages and cites both, and holding it to one would reject the
-    most valuable card in the deck for being well sourced.
-    """
+    """The text the card claims to come from."""
     chunk_uuids = {ref.chunk_uuid for ref in candidate.source_refs}
     if candidate.source_chunk_uuid is not None:
         chunk_uuids.add(candidate.source_chunk_uuid)
@@ -190,12 +131,7 @@ def validate(
     has_conflict: bool = False,
     policy: FlashcardPolicy | None = None,
 ) -> FlashcardValidation:
-    """Decide whether one candidate may be published.
-
-    `source_texts` maps chunk uuid to the text that was actually retrieved.
-    Passing it rather than re-searching keeps one retrieval per generation run
-    and makes the support check exact.
-    """
+    """Decide whether one candidate may be published."""
     active = policy or get_policy()
     quality = active.quality
     reasons: list[RejectionReason] = []
@@ -208,11 +144,8 @@ def validate(
 
     supplementary = candidate.provenance_type is ContentProvenance.SUPPLEMENTARY
 
-    # A true/false card's answer is one word, and that word appears in its own
-    # question by construction. Checking "False." for source support or for
-    # leakage measures the card's format rather than its content, so both
-    # checks move to the explanation - which is where a misconception card
-    # actually carries its claim and its correction.
+    # Its one-word answer appears in its own question, so support and leakage
+    # are checked against the explanation, where the claim actually lives.
     boolean_answer = answer.strip(" .").lower() in {"true", "false"}
     supported_text = candidate.explanation if boolean_answer else answer
 
@@ -274,9 +207,8 @@ def validate(
             notes.append("every cited page was read too poorly to assert from")
 
     if has_conflict:
-        # Not a rejection. The material genuinely says two things, and a card
-        # that picked one silently would be the confident answer this product
-        # exists to avoid. A person decides.
+        # The material says two things; picking one silently is the confident answer
+        # this product exists to avoid. A person decides.
         needs_review = True
         reasons.append(RejectionReason.SOURCE_CONFLICT)
         notes.append("sources disagree on this point")
@@ -287,12 +219,10 @@ def validate(
         reasons.append(RejectionReason.ANSWER_LEAKAGE)
         notes.append("the question states the answer before asking for it")
     elif boolean_answer:
-        # Nothing to leak: the student still has to decide which of the two
-        # words the question offers is the right one.
+        # Nothing to leak: they still choose which of the two words is right.
         pass
     else:
-        # Terms shared with the topic name do not count: a question naturally
-        # names its subject, and penalising that would reject every good card.
+        # A question naturally names its subject; penalising that rejects every card.
         answer_keys = stems(answer) - stems(topic_title)
         if answer_keys:
             shared = len(answer_keys & stems(question)) / len(answer_keys)
@@ -337,8 +267,7 @@ def validate(
         numeric = bool(_NUMERIC.match(answer.strip(" .")))
         boolean = answer.strip(" .").lower() in {"true", "false"}
         if not answer_only and not numeric and not boolean:
-            # The answer says nothing the question did not. Either it is a
-            # restatement or the card is testing a word it already supplied.
+            # A restatement, or a card testing a word it already supplied.
             reasons.append(RejectionReason.TOO_TRIVIAL)
             notes.append("the answer adds nothing to the question")
 
@@ -387,14 +316,7 @@ def validate(
 def validate_personal(
     question: str, answer: str, policy: FlashcardPolicy | None = None
 ) -> FlashcardValidation:
-    """The much lighter gate a student's own card passes.
-
-    A personal card is the student's to write. It is checked for being a usable
-    card at all - a question, an answer, not an essay prompt - and nothing
-    more. Holding someone's own mnemonic to a source-support standard would be
-    both impossible and rude, and the card is labelled so nothing downstream
-    mistakes it for course evidence.
-    """
+    """The much lighter gate a student's own card passes."""
     active = policy or get_policy()
     quality = active.quality
     reasons: list[RejectionReason] = []
@@ -420,11 +342,6 @@ def validate_personal(
 def citations_resolve(
     refs: list[SourceCitation], active_chunk_uuids: set[UUID]
 ) -> tuple[list[SourceCitation], int]:
-    """Which of a card's citations still point at indexed material.
-
-    Returns the surviving references and how many were dropped. A card that
-    loses some of its sources but keeps one is still grounded; a card that
-    loses all of them has stopped being course-backed, whatever it still says.
-    """
+    """Which of a card's citations still point at indexed material."""
     kept = [ref for ref in refs if ref.chunk_uuid in active_chunk_uuids]
     return kept, len(refs) - len(kept)

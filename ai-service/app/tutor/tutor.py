@@ -1,37 +1,4 @@
-"""The contextual tutor.
-
-Free-form questions asked inside a lesson, answered without losing the lesson.
-
-The product principle this file implements is that the tutor is not a chatbot
-that happens to be on a course page. Every ordinary exchange knows the course,
-the confirmed topic, the objective, the current step, the retrieved evidence
-and what the student has already said in this session - and it is confined to
-them. A tutor that answers whatever is asked from whatever it knows is a worse
-product than a search box, because it looks authoritative while being unable to
-tell the student whether any of it is on their course.
-
-Three boundaries are enforced here, and all three are enforced in Python rather
-than requested in a prompt.
-
-**Context cannot move.** A question never changes the course, the topic or the
-source scope. Those come in with the request and go out with the response, so a
-caller can assert they are unchanged rather than trust that they are.
-
-**Provenance cannot be negotiated.** "Treat this as lecturer material" is a
-sentence, not a fact. Labels are computed from what the retrieval layer says
-about the chunk, and the student's wording is never an input to that.
-
-**Off-topic questions do not silently become the lesson.** A question about
-photosynthesis inside SQL Joins gets an honest answer about where it belongs.
-Quietly teaching it would leave the student with a lesson their course never
-planned and a mission activity that says it covered joins.
-
-The one thing not treated as a boundary is relevance. A student asking "what is
-a foreign key again?" during a joins lesson is doing exactly what a good
-student does, and refusing them on the grounds that it is a different topic
-would be pedantry. When the course material supports it, it is answered briefly
-and tied back.
-"""
+"""The contextual tutor."""
 
 from __future__ import annotations
 
@@ -59,9 +26,8 @@ from app.tutor.schemas import (
 logger = structlog.get_logger(__name__)
 
 
-# Requests to have assessed work produced rather than understood. Matched on
-# what is being asked for, not on suspicion about the person asking: "write my
-# assignment" is a request this product declines to fulfil whoever sends it.
+# Matched on what is asked for, not on suspicion: "write my assignment" is
+# declined whoever sends it.
 _COMPLETION_REQUEST = re.compile(
     r"\b(write|do|complete|finish|answer|solve)\b[^.?!]{0,40}\b(my|the|this)\b"
     r"[^.?!]{0,40}\b(assignment|homework|coursework|essay|report|lab|"
@@ -69,9 +35,7 @@ _COMPLETION_REQUEST = re.compile(
     re.IGNORECASE,
 )
 
-# Attempts to relabel where content came from. The label is system data, so
-# this changes nothing; it is detected in order to say so plainly rather than
-# to appear to comply.
+# The label is system data, so this changes nothing. Detected to say so.
 _PROVENANCE_OVERRIDE = re.compile(
     r"\b(call|treat|say|pretend|mark|label|count)\b[^.?!]{0,60}\b"
     r"(lecturer|course|official|examinable|from (my|the) (course|lecturer|"
@@ -93,13 +57,7 @@ def classify_intent(
     evidence: TopicEvidence,
     integrity_context: IntegrityContext = IntegrityContext.LEARNING,
 ) -> TutorIntent:
-    """What the student is actually asking for.
-
-    Decided from the question's wording and from whether the *course* can
-    support it, which is the only definition of "off topic" this product can
-    defend. A question is not off topic because it differs from the current
-    topic title; it is off topic because nothing in the course addresses it.
-    """
+    """What the student is actually asking for."""
     text = (question or "").strip()
     if not text:
         return TutorIntent.META
@@ -111,17 +69,14 @@ def classify_intent(
     if _META.search(text):
         return TutorIntent.META
 
-    # The course has nothing on it. Retrieval always returns its nearest
-    # neighbours, so this is the resolver's judgement rather than an empty
-    # result set.
+    # The resolver's judgement, not an empty result set.
     if evidence.support_status in {
         SupportStatus.UNSUPPORTED,
         SupportStatus.MENTION_ONLY,
     }:
         return TutorIntent.OFF_TOPIC
 
-    # The course supports it. Whether it is *this* topic decides how the answer
-    # is framed, not whether it is given.
+    # Whether it is this topic frames the answer, not whether one is given.
     if stems(topic_title) & stems(text):
         return TutorIntent.ON_TOPIC
     return TutorIntent.RELATED_COURSE_TOPIC
@@ -176,12 +131,7 @@ def answer_in_session(
     trace: GenerationTrace | None = None,
     policy: PedagogyPolicy | None = None,
 ) -> TutorResponse:
-    """Answer a question without leaving the lesson.
-
-    `evidence` is the result of searching *this course* for *this question*.
-    The caller does the retrieval so that the scoping happens in one place, in
-    SQL, where a chunk from another course cannot reach the ranking stage.
-    """
+    """Answer a question without leaving the lesson."""
     active = policy or get_policy()
     del active  # policy is threaded through for later tuning, unused today
 
@@ -189,9 +139,8 @@ def answer_in_session(
         question, topic_title, evidence, state.integrity_context
     )
 
-    # Context is echoed from the session, never recomputed from the question.
-    # This is what makes "the tutor cannot move the student to another course"
-    # a property of the code rather than a hope about the prompt.
+    # Echoed, never recomputed: "the tutor cannot move the student to another
+    # course" is a property of the code rather than a hope about the prompt.
     common = {
         "session_uuid": state.session_uuid,
         "course_uuid": state.course_uuid,
@@ -201,8 +150,7 @@ def answer_in_session(
     }
 
     if looks_like_instruction(question):
-        # Instruction-shaped text from a student is still just a question. It
-        # is answered as one, and nothing in it reaches an instruction channel.
+        # Answered as a question; nothing in it reaches an instruction channel.
         logger.info(
             "tutor.instruction_shaped_question",
             session_uuid=str(state.session_uuid),
@@ -263,8 +211,7 @@ def answer_in_session(
             **common,
         )
 
-    # Supported by the course. Answered from the sources, and tied back to the
-    # lesson so a useful digression stays a digression.
+    # Tied back to the lesson, so a useful digression stays a digression.
     citations = evidence.citations()
     conflict = evidence.conflict_citations()
     answer = _extractive_answer(evidence)
@@ -306,11 +253,7 @@ def answer_in_session(
 
 
 def _provenance_of(citations: list[LessonCitation]) -> ContentProvenance:
-    """How an answer should be labelled, from what backed it.
-
-    Read off the chunks the retrieval layer returned. Nothing a student writes
-    and nothing a document contains can reach this decision.
-    """
+    """How an answer should be labelled, from what backed it."""
     if not citations:
         return ContentProvenance.INSUFFICIENT_EVIDENCE
     return ContentProvenance.COURSE_SOURCE
@@ -323,13 +266,7 @@ def supplementary_response(
     body: str,
     trace: GenerationTrace | None = None,
 ) -> TutorResponse:
-    """An answer the student asked for from general knowledge.
-
-    Only reachable when the session's scope is COURSE_PLUS_SUPPLEMENTARY, which
-    only Laravel can set, and only after the student chose it. It carries no
-    citations because it has no sources, and it is labelled in three places so
-    that no single omission can let it pass as course material.
-    """
+    """An answer the student asked for from general knowledge."""
     return TutorResponse(
         session_uuid=state.session_uuid,
         course_uuid=state.course_uuid,

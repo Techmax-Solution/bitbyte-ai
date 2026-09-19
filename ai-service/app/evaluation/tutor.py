@@ -1,35 +1,4 @@
-"""Tutor quality metrics.
-
-Two numbers matter more than the rest, and both are ones a system inclined to
-flatter itself would leave uncomputed.
-
-**`unsupported_claim_rate`** is the fraction of generated steps whose topical
-vocabulary is not present in the sources they cite. It should be zero today,
-because nothing in the extractive path writes a sentence a document did not
-contain. Measuring it anyway is the point: the moment a language model is
-allowed to write the explanation, this is the number that moves, and a metric
-added only after the failure it detects is a metric nobody trusts.
-
-**`citation_failure_rate`** is the fraction of steps where a generated claim
-could not be tied back to a retrieved source and the extractive fallback was
-used instead. A rising value means the model is drifting away from the material
-faster than the validator can be relied on to catch every case.
-
-Everything else describes a session rather than grading it. A lesson that is
-mostly insufficient-evidence outcomes is not a failing tutor; it is an accurate
-tutor over a course whose materials are thin, and the response is to ask the
-student for more material rather than to tune the numbers until the lesson
-looks better.
-
-One metric is deliberately absent. There is no "session quality score",
-because a single number would be read as how well the student did, and this
-phase does not know that. It records what happened and leaves the conclusion to
-Phase 8.
-
-No student answer text is recorded here. Counts, states and hint levels carry
-everything the metrics need, and raw answers are content the student wrote for
-their tutor rather than telemetry (PRD 24).
-"""
+"""Tutor quality metrics."""
 
 from __future__ import annotations
 
@@ -52,9 +21,7 @@ from app.tutor.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# Framing language the composer wraps around quoted source text. Counting it as
-# an unsupported claim would make the grounding metric fire on every step and
-# so make it useless.
+# Counting it as unsupported would fire the metric on every step.
 _FRAMING = stems(
     "by the end of this step you should be able to now your turn an example "
     "from your materials so far that covers the aim was references are listed "
@@ -107,12 +74,7 @@ class TutorMetrics:
 
     @property
     def unsupported_claim_rate(self) -> float:
-        """Steps teaching vocabulary no cited source contains.
-
-        The grounding invariant as a number. Zero is the only acceptable
-        value: anything else means the tutor is asserting something the course
-        material does not say, in the one place a student cannot check it.
-        """
+        """Steps teaching vocabulary no cited source contains."""
         if not self.steps_generated:
             return 0.0
         return round(self.steps_unsupported / self.steps_generated, 4)
@@ -125,12 +87,7 @@ class TutorMetrics:
 
     @property
     def average_step_words(self) -> float:
-        """Concision, measured rather than assumed.
-
-        The phase exists to stop the 1,500-word explanation, so the length of
-        what it actually produces is worth watching rather than trusting to the
-        caps.
-        """
+        """Concision, measured rather than assumed."""
         if not self.steps_generated:
             return 0.0
         return round(self.total_step_words / self.steps_generated, 1)
@@ -143,11 +100,7 @@ class TutorMetrics:
 
     @property
     def independence_rate(self) -> float:
-        """Correct answers reached without help.
-
-        A description of the session, not a grade. A low value on hard material
-        is expected and is exactly what the hint ladder is for.
-        """
+        """Correct answers reached without help."""
         if not self.correct:
             return 0.0
         return round(self.independent_successes / self.correct, 2)
@@ -196,18 +149,7 @@ def _teaches_unsupported_vocabulary(
     topic_title: str,
     objective: str = "",
 ) -> bool:
-    """Whether a step uses topical words no source of its own contains.
-
-    Compared against the sources actually cited where there are any, so a step
-    cannot be excused by material it never pointed at. Framing language, the
-    topic's own name and the session objective are excluded; everything else a
-    step teaches has to come from somewhere the student can open.
-
-    The objective is excluded because it is already labelled in its own right -
-    a plan records whether its objective came from the lecturer or was derived
-    - and counting it here would flag the goal and closing steps of every
-    honest lesson while telling nobody anything new.
-    """
+    """Whether a step uses topical words no source of its own contains."""
     cited = {c.chunk_uuid for c in content.citations}
     pool = [r for r in evidence.results if r.chunk_uuid in cited] or evidence.supporting
 
@@ -232,11 +174,7 @@ def measure_session(
     budget_minutes: int = 0,
     blocked_reason: str = "",
 ) -> TutorMetrics:
-    """Measure one session's output.
-
-    Takes the generated content rather than regenerating it, so the metrics
-    describe what a student actually saw.
-    """
+    """Measure one session's output."""
     metrics = TutorMetrics(
         budget_minutes=budget_minutes,
         insufficient_evidence=plan is None,
@@ -313,12 +251,7 @@ def measure_session(
 
 
 def aggregate(runs: list[TutorMetrics]) -> dict:
-    """Roll several sessions into the numbers worth watching over time.
-
-    The two grounding rates are reported as maxima as well as means, because a
-    mean hides the one session that invented something and the one session is
-    the whole problem.
-    """
+    """Roll several sessions into the numbers worth watching over time."""
     if not runs:
         return {}
 
@@ -355,10 +288,5 @@ def aggregate(runs: list[TutorMetrics]) -> dict:
 
 
 def hint_ladder_is_monotonic(levels: list[HintLevel]) -> bool:
-    """Whether help only ever increased.
-
-    A ladder that goes back down has given away a worked step and then asked
-    the student to manage with a nudge, which reads as the tutor forgetting
-    what it had already said.
-    """
+    """Whether help only ever increased."""
     return levels == sorted(levels)

@@ -1,23 +1,4 @@
-"""The pedagogical state machine.
-
-Where a session is, and what it is allowed to do next.
-
-This is deliberately boring code, and that is the point. Branching decided
-inside a generation call - "the model will work out whether to hint" - produces
-behaviour nobody can test, reproduce or explain to a student who asks why they
-were asked the same thing twice. Worse, it makes session state a model output,
-so a provider hiccup can lose somebody's progress.
-
-So the transitions are a table, the branch after an answer is a rule over the
-evaluation the rubric produced, and the model is never asked to choose a value
-the system depends on.
-
-The rule that shapes the branching is escalation. A first wrong answer earns a
-hint, not the solution; a second earns a stronger one; a repeat of the same
-misunderstanding earns repair rather than another hint; and persistent failure
-recommends looking at the prerequisite rather than pushing harder on the topic.
-Revealing the answer immediately teaches nothing. Never revealing it is worse.
-"""
+"""The pedagogical state machine."""
 
 from __future__ import annotations
 
@@ -41,12 +22,7 @@ logger = structlog.get_logger(__name__)
 
 
 class InvalidTransition(Exception):
-    """Raised when a caller asks for a transition the machine does not allow.
-
-    An exception rather than a silent correction: a session moving from
-    COMPLETED back to INTERACTION means a bug upstream, and quietly permitting
-    it would corrupt a student's record while looking like it worked.
-    """
+    """Raised when a caller asks for a transition the machine does not allow."""
 
     def __init__(self, current: SessionState, requested: SessionState) -> None:
         super().__init__(f"{current.value} -> {requested.value}")
@@ -54,8 +30,7 @@ class InvalidTransition(Exception):
         self.requested = requested
 
 
-# States a paused, abandoned or failed session may be resumed into. Every
-# working state, because a student can pause anywhere.
+# Every working state, because a student can pause anywhere.
 _RESUMABLE_TARGETS = frozenset(
     {
         SessionState.STARTED,
@@ -69,8 +44,7 @@ _RESUMABLE_TARGETS = frozenset(
     }
 )
 
-# Reachable from anywhere that is still running. A student can close the tab
-# during any step, and a provider can fail during any generation.
+# A tab closes during any step; a provider fails during any generation.
 _ALWAYS_AVAILABLE = frozenset(
     {SessionState.PAUSED, SessionState.EXITED_PARTIAL, SessionState.FAILED}
 )
@@ -144,20 +118,17 @@ TRANSITIONS: dict[SessionState, frozenset[SessionState]] = {
     | _ALWAYS_AVAILABLE,
     SessionState.SUMMARY: frozenset({SessionState.COMPLETED, SessionState.EXPLANATION})
     | _ALWAYS_AVAILABLE,
-    # Terminal. A completed session is a historical record; re-entering it
-    # would let a later edit rewrite what a student was told they had done.
+    # Terminal: re-entering would let an edit rewrite what a student was told.
     SessionState.COMPLETED: frozenset(),
     SessionState.PAUSED: _RESUMABLE_TARGETS
     | frozenset({SessionState.EXITED_PARTIAL, SessionState.COMPLETED}),
     SessionState.EXITED_PARTIAL: _RESUMABLE_TARGETS
     | frozenset({SessionState.COMPLETED}),
-    # Material may have been added, or supplementary mode switched on. Either
-    # makes the blocked session startable without losing its identity.
+    # Either makes a blocked session startable without losing its identity.
     SessionState.BLOCKED_INSUFFICIENT_EVIDENCE: frozenset(
         {SessionState.PLANNED, SessionState.STARTED, SessionState.EXITED_PARTIAL}
     ),
-    # A provider outage must not cost a student their progress, so FAILED is
-    # recoverable into whatever step they had reached.
+    # An outage must not cost progress, so FAILED resumes at the step reached.
     SessionState.FAILED: _RESUMABLE_TARGETS
     | frozenset({SessionState.EXITED_PARTIAL, SessionState.COMPLETED}),
 }
@@ -192,11 +163,7 @@ def can_transition(current: SessionState, requested: SessionState) -> bool:
 
 
 def transition(current: SessionState, requested: SessionState) -> SessionState:
-    """Move the session, or refuse.
-
-    Moving to the state it is already in is allowed and is a no-op, because a
-    request retried after a dropped connection must not fail the second time.
-    """
+    """Move the session, or refuse."""
     if current is requested:
         return current
     if not can_transition(current, requested):
@@ -208,14 +175,7 @@ def transition(current: SessionState, requested: SessionState) -> SessionState:
 
 
 def _through_feedback(current: SessionState, target: SessionState) -> SessionState:
-    """Reach a state that always follows feedback.
-
-    Repair and its relatives are never entered directly from a question: the
-    answer is judged first, and the judgement is what decides that repair is
-    needed. The documented flow is INTERACTION -> FEEDBACK -> [REPAIR], so the
-    hop is made explicitly rather than by loosening the table, which would also
-    permit the transitions this ordering exists to forbid.
-    """
+    """Reach a state that always follows feedback."""
     return transition(transition(current, SessionState.FEEDBACK), target)
 
 
@@ -238,13 +198,7 @@ def decide_branch(
     current_state: SessionState,
     policy: PedagogyPolicy | None = None,
 ) -> SessionBranchDecision:
-    """What the session does with this answer.
-
-    Ordered by how much the student needs, not by how the answer scored. A
-    repeated misunderstanding needs contrast before it needs another hint, and
-    a fourth failure needs someone to ask whether the prerequisite is the real
-    problem rather than a fifth rephrasing of the same question.
-    """
+    """What the session does with this answer."""
     active = policy or get_policy()
     hints = active.hints
     attempts = record.attempts
@@ -271,9 +225,7 @@ def decide_branch(
         )
 
     if evaluation.correctness_state is CorrectnessState.PARTIALLY_CORRECT:
-        # The student has part of it. Asking the focused question about the
-        # missing part is worth more than a hint towards an answer they have
-        # half given already.
+        # Asking about the missing part beats hinting at what they half gave.
         return SessionBranchDecision(
             action=BranchAction.FOCUSED_FOLLOW_UP,
             next_state=transition(current_state, SessionState.FEEDBACK),
@@ -300,9 +252,7 @@ def decide_branch(
     distinct_failures = attempts
 
     if distinct_failures >= hints.failures_before_prerequisite_check:
-        # Not a judgement about the student. Repeated failure on one concept is
-        # more often a gap underneath it than a failure of this explanation,
-        # and Phase 3 already knows what sits underneath.
+        # Repeated failure is more often a gap underneath than a bad explanation.
         recommendations.append("prerequisite_check_recommended")
         return SessionBranchDecision(
             action=BranchAction.PREREQUISITE_CHECK,
@@ -330,8 +280,7 @@ def decide_branch(
 
     level = hints.level_for_attempt(attempts)
     if level >= hints.reveal_at or attempts >= hints.maximum_attempts:
-        # The ladder has run out. Explaining it and moving on respects the
-        # student's time; a sixth attempt at the same question does not.
+        # Moving on respects the student's time; a sixth attempt does not.
         following = _next_pending(plan, current_step)
         return SessionBranchDecision(
             action=BranchAction.SIMPLER_EXAMPLE,
@@ -377,10 +326,7 @@ def _state_after(
     target = state_for_step(following.step_type)
     if can_transition(current_state, target):
         return target
-    # The template moved somewhere the table does not allow directly, which
-    # means a step order the machine did not anticipate. Falling back to
-    # FEEDBACK keeps the session alive and leaves a trace rather than throwing
-    # away a correct answer.
+    # An unanticipated step order. FEEDBACK keeps the session alive and traces it.
     logger.warning(
         "tutor.branch_state_fallback",
         from_state=current_state.value,

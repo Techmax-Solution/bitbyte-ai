@@ -36,33 +36,13 @@ app.include_router(mastery.router, prefix=settings.api_v1_prefix)
 
 @app.get("/health", tags=["ops"])
 async def health() -> dict[str, str]:
-    """Unauthenticated liveness probe.
-
-    Says only that the process is up. Deliberately checks nothing else: a
-    liveness probe that fails when the database is briefly unreachable gets the
-    container killed and restarted, which does not fix a database and turns a
-    short outage into a crash loop.
-    """
+    """Unauthenticated liveness probe."""
     return {"status": "ok", "environment": settings.environment}
 
 
 @app.get("/ready", tags=["ops"])
 async def ready(response: Response) -> dict[str, object]:
-    """Unauthenticated readiness probe: can this instance actually do work?
-
-    Separate from liveness because the answers differ. The process can be
-    perfectly healthy and still be unable to serve: with no database there is
-    nothing to retrieve, and with no embedding deployment nothing can be
-    indexed, so every phase downstream correctly reports "not enough evidence".
-    That failure surfaces four phases from its cause, which is exactly the kind
-    of thing a readiness check exists to catch at deploy time instead.
-
-    Returns 503 when a dependency is missing so an orchestrator holds traffic
-    back rather than sending it to an instance that will refuse everything.
-
-    The embedding check reads configuration rather than calling Azure. A probe
-    that makes a billable network call every few seconds is its own problem.
-    """
+    """Unauthenticated readiness probe: can this instance actually do work?"""
     checks: dict[str, str] = {}
 
     try:

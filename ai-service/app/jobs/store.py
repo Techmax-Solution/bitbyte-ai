@@ -1,9 +1,4 @@
-"""Job persistence.
-
-Two implementations behind one protocol: an in-memory store for tests, and a
-Redis-backed store for anything real. The API layer depends on the protocol, so
-swapping them is a configuration change rather than a code change.
-"""
+"""Job persistence."""
 
 from __future__ import annotations
 
@@ -34,10 +29,7 @@ class JobStore(Protocol):
         ...
 
     def claim(self, timeout_seconds: int = 5) -> JobStatus | None:
-        """Block until a queued job is available, then mark it running.
-
-        Returns None if the timeout expires with nothing queued.
-        """
+        """Block until a queued job is available, then mark it running."""
         ...
 
 
@@ -49,11 +41,7 @@ def _touch(job: JobStatus, **updates: object) -> JobStatus:
 
 
 class InMemoryJobStore:
-    """Non-persistent store for tests and local development.
-
-    Not safe across processes: a worker in another process will not see these
-    jobs. Use RedisJobStore for anything beyond a single test run.
-    """
+    """Non-persistent store for tests and local development."""
 
     def __init__(self) -> None:
         self._jobs: dict[UUID, JobStatus] = {}
@@ -83,14 +71,7 @@ class InMemoryJobStore:
 
 
 class RedisJobStore:
-    """Redis-backed store.
-
-    Job records are plain JSON strings keyed by uuid; the pending queue is a
-    list consumed with BLPOP so a worker blocks rather than polls.
-
-    Records carry a TTL because a job is a transient work record, not a
-    permanent one. Laravel persists anything that must outlive it.
-    """
+    """Redis-backed store."""
 
     QUEUE_KEY = "bitbyte:jobs:queued"
     RECORD_PREFIX = "bitbyte:jobs:record:"
@@ -120,9 +101,7 @@ class RedisJobStore:
         try:
             return JobStatus.model_validate(json.loads(raw))
         except (ValidationError, ValueError):
-            # A record written before a schema change cannot be revived. Drop it
-            # rather than crashing the worker on every claim; Laravel will
-            # resubmit if the work still matters.
+            # Dropped rather than crashing the worker; Laravel resubmits if it matters.
             logger.warning("job.unreadable_record", job_uuid=str(job_uuid))
             self._redis.delete(self._key(job_uuid))
             return None

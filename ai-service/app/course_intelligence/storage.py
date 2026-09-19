@@ -1,14 +1,4 @@
-"""Storing and reloading course map proposals.
-
-The bridge between the Pydantic contract Laravel sees and the rows the service
-keeps. Kept apart from `proposal.py` so that generating a map needs no database
-and storing one needs no knowledge of how it was generated.
-
-Superseding is done in the same transaction as the insert. Two proposals both
-marked current for one course is the state that makes "which map is the student
-looking at" unanswerable, and it is cheaper to make that impossible than to
-reconcile it later.
-"""
+"""Storing and reloading course map proposals."""
 
 from __future__ import annotations
 
@@ -37,11 +27,7 @@ def _dump(model) -> dict:
 def save_proposal(
     session: Session, proposal: CourseMapProposal
 ) -> CourseMapProposalRow:
-    """Write a proposal, retiring whatever it replaces.
-
-    The caller owns the commit, matching `session_scope` elsewhere in the
-    service.
-    """
+    """Write a proposal, retiring whatever it replaces."""
     session.execute(
         update(CourseMapProposalRow)
         .where(

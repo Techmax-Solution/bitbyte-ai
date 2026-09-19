@@ -1,32 +1,4 @@
-"""Study assets other than cards.
-
-Concept briefs, layered explanations, worked examples, topic summaries and
-revision notes - each built from the same evidence a lesson or a card would
-use, and each generated only when something asks for it.
-
-**On demand, never in bulk.** Generating a brief, a summary, a revision note
-and three worked examples for every topic in every course produces a great deal
-of content nobody requested and pays for all of it. Assets are built when a
-student opens one or when a planned activity needs one, and a validated asset
-is reused while its inputs are unchanged.
-
-**Reuse is keyed, not guessed.** `asset_key` combines the topic, the course map
-version, the source snapshot and the generation version. Same key means same
-inputs means the same words, so regenerating would spend tokens to produce what
-is already stored. A change to any of those four is a real change and produces
-a new asset.
-
-Two content rules carry over from Phase 5 and are enforced here rather than
-trusted:
-
-- **A summary covers what the material covers.** A topic summary for a source
-  teaching INNER JOIN and LEFT JOIN does not mention RIGHT JOIN, however
-  obviously it belongs to the subject, because the student's materials do not
-  teach it and a summary is a description of those materials.
-- **Simpler is not looser.** The simple level of a layered explanation keeps
-  every essential term of the standard one. Dropping the qualifier makes an
-  explanation easier to read and wrong.
-"""
+"""Study assets other than cards."""
 
 from __future__ import annotations
 
@@ -58,21 +30,18 @@ from app.tutor.concepts import (
 from app.tutor.evidence import TopicEvidence, blocked_outcome
 from app.tutor.schemas import ContentProvenance
 
-# Reused rather than reimplemented: Phase 5 already derives a practice example
-# from a stated arithmetic rule, and a second copy would drift from the first.
+# Reused from Phase 5: a second copy would drift from the first.
 from app.tutor.steps import derive_practice_example
 
 logger = structlog.get_logger(__name__)
 
-# Connective vocabulary a simplification may drop. Everything else in an
-# explanation is treated as load-bearing.
+# Everything else in an explanation is treated as load-bearing.
 _DROPPABLE = frozenset(
     """thereby thus hence therefore moreover furthermore consequently
     accordingly essentially fundamentally generally typically often usually""".split()
 )
 
-# Anchored to the sentence start, for the reason given in `candidates.py`: a
-# mid-sentence match treats a topic named "second normal form" as a step.
+# Anchored, as in candidates.py: mid-sentence matching breaks "second normal form".
 _ORDINAL = re.compile(
     r"^\s*(first|second|secondly|third|thirdly|next|then|finally|"
     r"step\s+\d+|\d+[.)])\b[,:]?\s*",
@@ -84,12 +53,7 @@ _EXAMPLE_MARKER = re.compile(
 
 
 def asset_key(request: AssetRequest, evidence: TopicEvidence) -> str:
-    """What identifies this asset's inputs.
-
-    Four things, because a change to any of them changes the right answer: the
-    topic, the confirmed map version it was read from, the material it was
-    built on, and the rules that built it.
-    """
+    """What identifies this asset's inputs."""
     parts = [
         str(request.topic_uuid or request.topic_title),
         request.asset_type.value,
@@ -103,12 +67,7 @@ def asset_key(request: AssetRequest, evidence: TopicEvidence) -> str:
 
 
 def _snapshot_of(evidence: TopicEvidence) -> str:
-    """A fingerprint of the material behind this asset.
-
-    Derived from the chunks actually used, so a re-extraction that changes the
-    text produces a different key and a re-upload that changes nothing does
-    not.
-    """
+    """A fingerprint of the material behind this asset."""
     digest = hashlib.sha256()
     for result in sorted(evidence.supporting, key=lambda r: str(r.chunk_uuid)):
         digest.update(result.text.encode())
@@ -123,9 +82,7 @@ def _essential_terms(text: str) -> set[str]:
     return {term for term in stems(text) if term not in _DROPPABLE}
 
 
-# Promoted to the shared text primitives in Phase 7, where the question bank
-# needs the same rule: a page about LEFT JOIN does not still state the answer to
-# a question about INNER JOIN just because the two share a word.
+# Shared with the question bank: a LEFT JOIN page does not answer INNER JOIN.
 _concept_present = concept_present
 
 
@@ -148,12 +105,7 @@ def _topic_sentences(evidence: TopicEvidence, topic_title: str) -> list[tuple]:
 def _concept_brief(
     request: AssetRequest, evidence: TopicEvidence
 ) -> list[AssetSection]:
-    """A short orientation before studying.
-
-    Deliberately four short sections. A brief that runs to a page is not a
-    brief; the student came here to find out what they are about to study, and
-    a textbook chapter answers a question they did not ask.
-    """
+    """A short orientation before studying."""
     citations = _citations(evidence)
     definition = ""
     for result in evidence.supporting:
@@ -203,13 +155,7 @@ def _concept_brief(
 def _layered_explanation(
     request: AssetRequest, evidence: TopicEvidence
 ) -> list[AssetSection]:
-    """The same idea at three depths, all of them accurate.
-
-    The simple level is checked against the standard one's essential terms. A
-    "simpler" version that has dropped one of them has not simplified the
-    claim, it has changed it, and the honest fallback is the source's own
-    sentence.
-    """
+    """The same idea at three depths, all of them accurate."""
     found = _topic_sentences(evidence, request.topic_title)
     if not found:
         return []
@@ -218,8 +164,7 @@ def _layered_explanation(
     required = _essential_terms(standard)
 
     if request.level is ExplanationLevel.SIMPLE:
-        # The shortest sentence in the material that still carries everything
-        # the standard one asserts.
+        # The shortest sentence still carrying everything the standard one asserts.
         candidates = [
             sentence
             for sentence, _ in found
@@ -252,12 +197,7 @@ def _layered_explanation(
 def _worked_example(
     request: AssetRequest, evidence: TopicEvidence
 ) -> list[AssetSection]:
-    """A step-by-step application, from the source where there is one.
-
-    Where the material states a rule and works no example of it, one is
-    constructed - and labelled as constructed. Citing a page for an example
-    that never appeared on it is a fabrication a student has no way to catch.
-    """
+    """A step-by-step application, from the source where there is one."""
     citations = _citations(evidence)
 
     for result in evidence.supporting:
@@ -311,19 +251,11 @@ def _worked_example(
 def _topic_summary(
     request: AssetRequest, evidence: TopicEvidence
 ) -> list[AssetSection]:
-    """What the student's materials actually cover.
-
-    A description of the uploaded material, not of the subject. The temptation
-    is to round the summary out to what a complete treatment would include -
-    and that is exactly how a student revises a topic their course never
-    taught and finds it absent from the exam.
-    """
+    """What the student's materials actually cover."""
     found = _topic_sentences(evidence, request.topic_title)
     covered = [sentence for sentence, _ in found[:5]]
 
-    # Only concepts the material mentions. A concept the confirmed map names
-    # but the sources never discuss is reported as not covered rather than
-    # quietly summarised.
+    # A named concept the sources never discuss is reported, not quietly summarised.
     corpus = " ".join(result.text for result in evidence.supporting)
     named = [c for c in request.important_concepts if c.strip()]
     present = [c for c in named if _concept_present(c, corpus)]
@@ -363,12 +295,7 @@ def _topic_summary(
 def _revision_note(
     request: AssetRequest, evidence: TopicEvidence
 ) -> list[AssetSection]:
-    """A compact review, ordered by what the caller says matters.
-
-    The prioritisation inputs - weak topics, due retrieval, observed
-    misconceptions - are supplied rather than computed. Phase 6 does not
-    calculate what a student is weak at; it arranges what it is told.
-    """
+    """A compact review, ordered by what the caller says matters."""
     found = _topic_sentences(evidence, request.topic_title)
     citations = _citations(evidence)
     sections: list[AssetSection] = []
@@ -453,12 +380,7 @@ def build_asset(
     evidence: TopicEvidence,
     policy: FlashcardPolicy | None = None,
 ) -> AssetResult:
-    """Build one study asset, or reuse the stored one, or explain why neither.
-
-    The evidence gate runs first, exactly as it does for cards and lessons. An
-    asset about a topic the materials cannot teach would be a summary of
-    nothing or, worse, a summary of what a model happens to know.
-    """
+    """Build one study asset, or reuse the stored one, or explain why neither."""
     del policy  # accepted for symmetry; the builders are policy-free today
 
     if not evidence.is_teachable:
@@ -484,8 +406,7 @@ def build_asset(
 
     key = asset_key(request, evidence)
 
-    # A stored asset built from the same inputs is the same asset. Regenerating
-    # it would spend tokens to produce the words already on the page.
+    # Regenerating would spend tokens to produce the words already on the page.
     if request.cached is not None and request.cached.asset_key == key:
         logger.info(
             "flashcards.asset_reused",

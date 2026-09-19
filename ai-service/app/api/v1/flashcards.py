@@ -1,26 +1,4 @@
-"""Flashcard and study-asset endpoints.
-
-Internal only: Laravel calls these, the frontend never does.
-
-Synchronous, like the tutor routes and for the same reason: a student rating a
-card cannot wait for a queue round trip. Generation is the exception and is
-offered both ways - inline for one topic, and under the `flashcard_generation`
-job type when a whole course is being built out.
-
-Card state travels in the request and comes back in the response. Laravel owns
-the cards, the review history and the due dates; this service computes what the
-next interval should be and what a card is worth as evidence. There is
-deliberately no endpoint here that could make anything canonical.
-
-Two contract details worth stating because callers get them wrong:
-
-- **Every review carries a `review_uuid` chosen by the client.** It is the
-  idempotency key. Retrying a submission with the same identifier returns the
-  state untouched and `duplicate: true`, which is a success.
-- **Insufficient evidence is a 200.** A topic the materials cannot teach
-  returns a status and a message, not an error, because it describes a real
-  state of somebody's course.
-"""
+"""Flashcard and study-asset endpoints."""
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -57,12 +35,7 @@ router = APIRouter(prefix="/flashcards", tags=["flashcards"])
 
 
 class ReviewRequest(BaseModel):
-    """Submit one rating.
-
-    The card is optional and should be sent when available: it is what lets the
-    evidence event record the card's type, difficulty and source quality, all
-    of which Phase 8 needs to weigh the observation.
-    """
+    """Submit one rating."""
 
     state: FlashcardReviewState
     submission: ReviewSubmission
@@ -114,35 +87,20 @@ class InitialStatesResponse(BaseModel):
 
 @router.post("/generate", dependencies=[Depends(require_internal_auth)])
 async def generate(request: TopicCardRequest) -> GenerationResult:
-    """Build cards for one confirmed topic.
-
-    A topic the uploaded material cannot teach returns 200 with a status naming
-    which kind of gap it is - mention-only, in scope but not taught, or absent -
-    and no cards. Generating them anyway from general knowledge is the failure
-    every earlier phase exists to prevent.
-    """
+    """Build cards for one confirmed topic."""
     with session_scope() as db:
         return generate_from_db(db, request)
 
 
 @router.post("/personal", dependencies=[Depends(require_internal_auth)])
 async def personal(request: PersonalCardRequest) -> PersonalCardResponse:
-    """Store a card the student wrote.
-
-    Labelled `student_created` whatever sources they attached, because linking
-    a page is not the same as the page supporting the claim.
-    """
+    """Store a card the student wrote."""
     return PersonalCardResponse(card=create_personal_card(request))
 
 
 @router.post("/revalidate", dependencies=[Depends(require_internal_auth)])
 async def revalidate(request: RevalidationRequest) -> RevalidationResult:
-    """Re-check a topic's cards against the material as it stands now.
-
-    Send `active_chunk_uuids` after a deletion or a re-upload. A card whose
-    every source has gone becomes stale and leaves the review queue; one that
-    kept a source has its references updated and stays.
-    """
+    """Re-check a topic's cards against the material as it stands now."""
     topic = ConfirmedTopicContext(
         topic_uuid=request.topic_uuid,
         title=request.topic_title,
@@ -156,11 +114,7 @@ async def revalidate(request: RevalidationRequest) -> RevalidationResult:
 
 @router.post("/assets", dependencies=[Depends(require_internal_auth)])
 async def asset(request: AssetRequest) -> AssetResult:
-    """Build one study asset, on demand.
-
-    Send `cached` with a previously generated asset: when its key still
-    matches, it comes back unchanged rather than being regenerated.
-    """
+    """Build one study asset, on demand."""
     topic = ConfirmedTopicContext(
         topic_uuid=request.topic_uuid,
         title=request.topic_title,
@@ -175,22 +129,13 @@ async def asset(request: AssetRequest) -> AssetResult:
 
 @router.post("/queue", dependencies=[Depends(require_internal_auth)])
 async def queue(request: ReviewQueueRequest) -> ReviewQueue:
-    """The cards to review now, ordered and cut to the time available.
-
-    Needs no database: the cards and their schedule states arrive in the
-    request, because Laravel owns both and a queue built from a stale mirror of
-    somebody's due dates is a queue for a week that no longer exists.
-    """
+    """The cards to review now, ordered and cut to the time available."""
     return build_queue(request)
 
 
 @router.post("/reviews", dependencies=[Depends(require_internal_auth)])
 async def submit(request: ReviewRequest) -> ReviewOutcome:
-    """Apply one rating and compute the next due date.
-
-    Idempotent on `submission.review_uuid`. A retry returns the state unchanged
-    with `duplicate: true` and emits no second evidence event.
-    """
+    """Apply one rating and compute the next due date."""
     return review_ops.submit_review(request.state, request.submission, request.card)
 
 
@@ -205,11 +150,7 @@ async def submit_in_session(request: SessionReviewRequest) -> SessionReviewRespo
 
 @router.post("/reviews/resume", dependencies=[Depends(require_internal_auth)])
 async def resume(request: ResumeRequest) -> ResumeResponse:
-    """Pick up an interrupted session.
-
-    Nothing already submitted is repeated and nothing is lost: the reviews are
-    Laravel's, and what comes back is the part of the queue never reached.
-    """
+    """Pick up an interrupted session."""
     session, progress = review_ops.resume_session(request.session)
     return ResumeResponse(
         session=session,
@@ -220,11 +161,7 @@ async def resume(request: ResumeRequest) -> ResumeResponse:
 
 @router.post("/reviews/summary", dependencies=[Depends(require_internal_auth)])
 async def summary(request: SessionSummaryRequest) -> ReviewSessionSummary:
-    """How a review session went.
-
-    Counts, weak concepts and the next due range. No mastery: Phase 8 owns
-    that, and a percentage here would be read as if it were one.
-    """
+    """How a review session went."""
     return review_ops.summarise_session(
         request.session,
         request.reviews,
@@ -243,12 +180,7 @@ async def initial_states(request: InitialStatesRequest) -> InitialStatesResponse
 
 @router.get("/policy", dependencies=[Depends(require_internal_auth)])
 async def policy() -> dict:
-    """The policy and scheduler in force.
-
-    Returned so a schedule stays explainable after the parameters change: a
-    review recorded under one version can be read back against the numbers that
-    produced it rather than reinterpreted under today's.
-    """
+    """The policy and scheduler in force."""
     from app.flashcards.policy import get_policy
     from app.flashcards.schemas import SCHEDULER_VERSION
 

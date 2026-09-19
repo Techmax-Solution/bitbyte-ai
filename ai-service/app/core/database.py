@@ -1,9 +1,4 @@
-"""Database engine and session management.
-
-The AI service owns its own schema, agreed with the backend team: vector search
-wants to live next to the vectors, and Laravel remains the authority for
-canonical application state.
-"""
+"""Database engine and session management."""
 
 from __future__ import annotations
 
@@ -19,11 +14,7 @@ from app.core.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    """Process-wide engine.
-
-    pool_pre_ping guards against connections dropped by an idle timeout, which
-    is the common failure mode for a worker that sits waiting between jobs.
-    """
+    """Process-wide engine."""
     settings = get_settings()
     return create_engine(
         settings.database_url,

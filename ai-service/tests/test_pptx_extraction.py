@@ -1,8 +1,4 @@
-"""PPTX extraction tests.
-
-Run against real generated decks rather than mocks, because the behaviour that
-matters is what python-pptx does with real files.
-"""
+"""PPTX extraction tests."""
 
 from pathlib import Path
 
@@ -97,11 +93,7 @@ def test_title_appears_before_body_text(extractor: PptxExtractor) -> None:
 def test_shapes_are_read_top_to_bottom_not_file_order(
     extractor: PptxExtractor,
 ) -> None:
-    """The deck stores these shapes bottom-first, as a term's editing produces.
-
-    Without position-based sorting the text comes out reversed and every
-    downstream summary inherits the scrambling.
-    """
+    """The deck stores these shapes bottom-first, as a term's editing produces."""
     result = extractor.extract(load("out_of_order.pptx"))
     text = result.units[0].text
 
@@ -109,11 +101,7 @@ def test_shapes_are_read_top_to_bottom_not_file_order(
 
 
 def test_speaker_notes_are_captured_and_labelled(extractor: PptxExtractor) -> None:
-    """Lecturers often put the real explanation in the notes.
-
-    Notes are kept, but marked, so generation can tell slide content from
-    spoken commentary.
-    """
+    """Lecturers often put the real explanation in the notes."""
     result = extractor.extract(load("week_05_slides.pptx"))
     slide_four = next(u for u in result.units if u.page_or_slide == 4)
 
@@ -223,11 +211,7 @@ def test_slide_limit_is_checked_before_reading_slides(
 
 
 def test_short_slides_stay_assessment_safe(extractor: PptxExtractor) -> None:
-    """Slides are meant to be sparse.
-
-    A title plus one bullet is a legitimate, fully readable slide, and must not
-    be penalised the way a near-empty PDF page would be.
-    """
+    """Slides are meant to be sparse."""
     result = extractor.extract(load("week_05_slides.pptx"))
 
     assert all(u.confidence >= 0.75 for u in result.units)
@@ -245,11 +229,7 @@ def test_extractor_supports_only_pptx(extractor: PptxExtractor) -> None:
 def test_title_is_inferred_when_there_is_no_title_placeholder(
     extractor: PptxExtractor,
 ) -> None:
-    """Found on a real pitch deck.
-
-    Designed decks routinely put the title in a plain text box, so relying on
-    the placeholder type alone left most slides with no section label at all.
-    """
+    """Found on a real pitch deck."""
     result = extractor.extract(load("designed_deck.pptx"))
     sections = [u.section for u in result.units]
 

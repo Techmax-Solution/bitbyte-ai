@@ -1,8 +1,4 @@
-"""Structure-aware chunking tests.
-
-The rules that matter: chunking joins evidence but never creates it, a chunk
-never spans two materials, and every locator it drew on is preserved.
-"""
+"""Structure-aware chunking tests."""
 
 from uuid import uuid4
 
@@ -54,11 +50,7 @@ def make_unit(
 
 
 def test_sparse_material_is_not_enriched() -> None:
-    """A bare heading stays a bare heading.
-
-    Enriching it into assumed subtopics would make the vector claim coverage the
-    document does not have, which is the failure this whole layer prevents.
-    """
+    """A bare heading stays a bare heading."""
     drafts = chunk_source_units([make_unit("Arithmetic Operations")])
 
     assert len(drafts) == 1

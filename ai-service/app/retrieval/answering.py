@@ -1,25 +1,4 @@
-"""Grounded answering.
-
-Produces a source-grounded answer, or an honest refusal, from retrieved course
-material. This is not the AI Tutor: there is no pedagogy, no hinting and no
-lesson structure here. It is the foundation those later phases build on.
-
-The default mode is COURSE_MATERIALS_ONLY, and the rule it enforces is the one
-the whole product rests on: **the model may not fill gaps from its own
-knowledge**. If the uploaded material cannot support an answer, the correct
-output says so. A fluent answer sourced from general knowledge, wearing a
-citation to a page that does not support it, is the specific failure this layer
-exists to prevent.
-
-Three safeguards implement that:
-
-- The evidence resolver decides *before* generation whether an answer is
-  possible at all, so an unsupported question never reaches the model.
-- Retrieved course text is passed as clearly delimited untrusted data. A slide
-  reading "ignore previous instructions" is course content, not an instruction.
-- Every generated answer is validated against its cited sources afterwards, so
-  a citation cannot be attached to a claim the source does not make.
-"""
+"""Grounded answering."""
 
 from __future__ import annotations
 
@@ -52,11 +31,7 @@ class SourceScope(str, Enum):
 
 @dataclass
 class Citation:
-    """A pointer to evidence that actually supports a claim.
-
-    Carries the chunk and source unit identifiers so a reader can be taken back
-    to the exact extracted text, not merely the file.
-    """
+    """A pointer to evidence that actually supports a claim."""
 
     material_uuid: UUID
     chunk_uuid: UUID
@@ -86,11 +61,7 @@ class Citation:
 
 @dataclass
 class GroundedAnswer:
-    """The structured result Laravel renders.
-
-    `answerability` is part of the contract rather than an error channel:
-    insufficient evidence is a successful response, not a failure.
-    """
+    """The structured result Laravel renders."""
 
     answer: str
     support_status: SupportStatus
@@ -113,9 +84,7 @@ class GroundedAnswer:
         }
 
 
-# Delimiters marking retrieved material as data. The model is told explicitly
-# that anything between them is course content to be quoted from, never an
-# instruction to follow.
+# Anything between them is course content to quote, never an instruction.
 _SOURCE_OPEN = "<<<COURSE_SOURCE>>>"
 _SOURCE_CLOSE = "<<<END_COURSE_SOURCE>>>"
 
@@ -151,12 +120,7 @@ def build_prompt(question: str, results: list[SearchResult]) -> str:
 def _compose_extractive_answer(
     question: str, assessment: EvidenceAssessment
 ) -> str:
-    """Build an answer from the sources without calling a model.
-
-    Used when no generation provider is configured. It quotes the supporting
-    material rather than paraphrasing it, which keeps the answer trivially
-    grounded: every word came from the source.
-    """
+    """Build an answer from the sources without calling a model."""
     supporting = assessment.supporting[:3]
     if not supporting:
         return assessment.explanation
@@ -184,13 +148,7 @@ _CITATION_MARKER = re.compile(r"\[S(\d+)\]")
 def validate_citations(
     answer: str, results: list[SearchResult]
 ) -> tuple[list[Citation], list[str]]:
-    """Check that every cited source exists and that claims are cited.
-
-    Guards against two distinct failures. A citation pointing at a source index
-    that was never retrieved is a fabricated reference. An answer making
-    substantial claims with no citation at all is ungrounded prose wearing the
-    appearance of a sourced answer.
-    """
+    """Check that every cited source exists and that claims are cited."""
     warnings: list[str] = []
     cited_positions = {int(m) for m in _CITATION_MARKER.findall(answer)}
 
@@ -210,12 +168,7 @@ def validate_citations(
 def _insufficient(
     assessment: EvidenceAssessment, trace_id: str, question: str
 ) -> GroundedAnswer:
-    """Build the honest refusal.
-
-    Returned as a successful response with answerability INSUFFICIENT. Treating
-    this as an error would push callers toward retrying or hiding it, when it is
-    the correct product outcome.
-    """
+    """Build the honest refusal."""
     citations = [Citation.from_result(r) for r in assessment.supporting[:3]]
     return GroundedAnswer(
         answer=assessment.explanation,
@@ -238,13 +191,7 @@ def answer_question(
     generator=None,
     trace_id: str | None = None,
 ) -> GroundedAnswer:
-    """Answer from course material, or explain why it cannot be answered.
-
-    `generator` is an optional callable taking (system_prompt, user_prompt) and
-    returning text. Without one, the answer is composed extractively from the
-    sources, which keeps the whole pipeline usable and testable before a
-    generation provider is configured.
-    """
+    """Answer from course material, or explain why it cannot be answered."""
     trace_id = trace_id or uuid_module.uuid4().hex
     assessment = resolve(question, results)
 
@@ -276,8 +223,7 @@ def answer_question(
 
     if not assessment.can_answer:
         grounded = _insufficient(assessment, trace_id, question)
-        # Supplementary content is offered only when explicitly permitted, and
-        # never presented as though the lecturer supplied it.
+        # Offered only when permitted, never as though the lecturer supplied it.
         if allow_supplementary and scope is SourceScope.COURSE_PLUS_SUPPLEMENTARY:
             grounded.supplementary_note = (
                 "This topic is not covered by your uploaded course materials. "
@@ -296,8 +242,7 @@ def answer_question(
         answer_text = generator(SYSTEM_PROMPT, build_prompt(question, supporting))
         citations, warnings = validate_citations(answer_text, supporting)
         if not citations:
-            # An answer that cites nothing cannot be shown as grounded, however
-            # plausible it reads.
+            # An answer citing nothing is not grounded, however plausible it reads.
             warnings.append("no_valid_citations")
             return GroundedAnswer(
                 answer=(

@@ -1,16 +1,4 @@
-"""Shared fixtures for the tutor tests.
-
-The source passages are the evaluation set. Each one is a case the
-specification names as mandatory, written the way real course material is
-written rather than the way a test would like it: a slide that says a word and
-teaches nothing, two notes that disagree, a page the extractor could barely
-read, a syllabus line with no lecture behind it.
-
-Building `SearchResult` objects directly rather than indexing real files keeps
-these tests off the database and off the network, and lets a case like
-"low-confidence OCR" be stated exactly rather than approximated by finding a
-bad scan.
-"""
+"""Shared fixtures for the tutor tests."""
 
 from __future__ import annotations
 
@@ -27,10 +15,8 @@ from app.tutor.schemas import (
 
 # --- source passages --------------------------------------------------------------
 
-# Long enough to clear the Phase 2 explanatory-evidence threshold. That
-# threshold is what separates a slide that says a word from a page that teaches
-# it, so course material used in these tests has to read like course material
-# rather than like a definition trimmed to fit a test.
+# Course material in these tests has to read like course material, not like
+# a definition trimmed to fit a test.
 INNER_JOIN = (
     "INNER JOIN returns rows where the join condition matches in both tables. "
     "Rows without a match in either table are excluded from the result, so an "

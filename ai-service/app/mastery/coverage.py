@@ -1,27 +1,4 @@
-"""How much of a topic the evidence actually reaches.
-
-A topic is not one thing. SQL Joins is INNER JOIN, LEFT JOIN, RIGHT JOIN and
-join conditions, and a student can be reliable on the first and have shown
-nothing at all on the rest. A model that cannot represent that will report the
-average and call the topic half-known, which is true of nothing in particular.
-
-Two failures this module exists to prevent.
-
-**False averaging.** INNER JOIN at 100% and LEFT JOIN at 20% is not SQL Joins at
-60%. The 20% may rest on one question; the 100% may rest on twelve. Averaging
-throws away the difference between "weak" and "barely looked at", which are the
-two cases a student most needs told apart.
-
-**Strong from one corner.** Extensive evidence on INNER JOIN and none on the
-rest of the topic cannot make the whole topic Strong. Coverage is what holds
-the state down until the evidence spreads.
-
-And one distinction kept deliberately separate from both: **source coverage is
-not mastery coverage.** Whether the uploaded material explains a topic (Phase 3)
-and whether the student has demonstrated they understand it (here) are different
-questions with different answers. A topic can be thoroughly taught and entirely
-unassessed.
-"""
+"""How much of a topic the evidence actually reaches."""
 
 from __future__ import annotations
 
@@ -39,12 +16,7 @@ from app.mastery.schemas import (
 
 @dataclass(frozen=True)
 class CoverageReport:
-    """Which parts of a topic the evidence touches.
-
-    `expected` comes from the confirmed course map. When the map names no
-    subskills the topic is treated as a single unit - inventing structure the
-    course does not have would manufacture gaps nobody can close.
-    """
+    """Which parts of a topic the evidence touches."""
 
     expected: tuple[str, ...] = ()
     evidenced: tuple[str, ...] = ()
@@ -66,14 +38,7 @@ def assess(
     expected_subskills: Sequence[str] = (),
     previously_expected: Sequence[str] = (),
 ) -> CoverageReport:
-    """How much of the topic's named structure the evidence reaches.
-
-    `previously_expected` is what the course map listed when the last snapshot
-    was taken. Passing it is how scope expansion is detected: if new material
-    added LEFT JOIN to a topic that was only INNER JOIN, the student's evidence
-    has not changed but what it has to cover has, and the estimate should say
-    so rather than quietly continuing to look complete.
-    """
+    """How much of the topic's named structure the evidence reaches."""
     expected = tuple(dict.fromkeys(s for s in expected_subskills if s))
     evidenced = tuple(
         dict.fromkeys(item.subskill for item in evidence if item.subskill)
@@ -107,16 +72,7 @@ def per_subskill(
     scorer,
     policy: MasteryPolicy,
 ) -> list[SubskillMastery]:
-    """Estimate each named part of a topic on its own evidence.
-
-    `scorer` is the same function used for the topic as a whole, applied to a
-    slice. Running one calculation over subsets rather than a second, simpler
-    one keeps a subskill and its parent topic from ever disagreeing about what
-    the same evidence means.
-
-    A subskill with no evidence is reported as `NOT_ENOUGH_EVIDENCE` rather than
-    omitted. The gap is the finding.
-    """
+    """Estimate each named part of a topic on its own evidence."""
     by_name: dict[str, list[LearningEvidence]] = {
         name: [] for name in expected_subskills if name
     }
@@ -145,12 +101,7 @@ def per_subskill(
 
 
 def weakest(subskills: Sequence[SubskillMastery]) -> list[str]:
-    """Named parts where the evidence is poor - not merely absent.
-
-    Absence and weakness need different responses: one wants assessment, the
-    other wants teaching. Conflating them sends a student back through material
-    they may already know.
-    """
+    """Named parts where the evidence is poor - not merely absent."""
     return [
         item.name
         for item in subskills
@@ -174,13 +125,7 @@ def unevidenced(subskills: Sequence[SubskillMastery]) -> list[str]:
 def caps_state(
     report: CoverageReport, proposed: MasteryState, policy: MasteryPolicy
 ) -> MasteryState:
-    """Hold a state down when the evidence does not span the topic.
-
-    This is the rule that stops extensive evidence on one corner from carrying
-    a whole topic. A student who has answered twelve INNER JOIN questions and
-    never seen a LEFT JOIN question has demonstrated a great deal about INNER
-    JOIN and nothing about SQL Joins as a whole.
-    """
+    """Hold a state down when the evidence does not span the topic."""
     if not report.is_structured:
         return proposed
 
@@ -201,13 +146,7 @@ def caps_state(
 def caps_confidence(
     report: CoverageReport, proposed: Confidence, policy: MasteryPolicy
 ) -> Confidence:
-    """Reduce confidence when the topic grew or the evidence has holes.
-
-    Scope expansion is the subtle one. The student did nothing wrong and their
-    understanding did not change; the topic did. Saying so through confidence
-    rather than through the state is the honest way to put it - what is known is
-    still known, and there is now more that is not.
-    """
+    """Reduce confidence when the topic grew or the evidence has holes."""
     cap = policy.confidence.scope_expansion_confidence_cap
 
     if report.scope_expanded and proposed.rank > cap.rank:

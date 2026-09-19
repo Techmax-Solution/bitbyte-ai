@@ -1,28 +1,4 @@
-"""Assessment endpoints.
-
-Internal only: Laravel calls these, the frontend never does.
-
-Generation runs both ways - inline for one quiz, and under the `quiz_generation`
-job type when a course is being built out. Marking is synchronous, because a
-student answering a question cannot wait for a queue round trip and because
-almost all of it is comparison rather than generation.
-
-Two things about this surface are load-bearing.
-
-**Answer material never leaves before it may.** `/attempts/questions` returns
-questions with the expected answer, the rubric, the per-option correctness and
-the explanation stripped, in the option order the attempt froze. The redaction
-happens here rather than being left to the caller, because "remember to strip
-the answer key" is the kind of instruction that gets followed everywhere except
-one endpoint.
-
-**Every answer submission carries a client-generated `submission_uuid`.** It is
-the idempotency key. A retry returns `duplicate: true`, marks nothing again and
-emits no second evidence event.
-
-Insufficient evidence is a 200 with a status and a message. It describes a real
-state of somebody's course, not a failure.
-"""
+"""Assessment endpoints."""
 
 from uuid import UUID
 
@@ -76,11 +52,7 @@ class StartAttemptRequest(BaseModel):
 
 
 class AttemptQuestionsRequest(BaseModel):
-    """Ask for the questions as the student may see them.
-
-    `revealed` is only honoured once the attempt has been submitted; a caller
-    cannot opt out of the feedback policy by asking nicely.
-    """
+    """Ask for the questions as the student may see them."""
 
     snapshot: AttemptSnapshot
     questions: list[Question] = Field(default_factory=list)
@@ -139,26 +111,14 @@ class BlueprintResponse(BaseModel):
 
 @router.post("/quizzes/generate", dependencies=[Depends(require_internal_auth)])
 async def generate(request: QuizGenerationRequest) -> QuizGenerationResult:
-    """Build a quiz from confirmed topics.
-
-    A topic the material cannot assess returns 200 with a status naming which
-    kind of gap it is, and no questions. Generating them anyway from general
-    knowledge is the failure every earlier phase exists to prevent.
-
-    Where the blueprint cannot be met, the shortfall comes back in
-    `unfulfilled` rather than being padded with invented questions.
-    """
+    """Build a quiz from confirmed topics."""
     with session_scope() as db:
         return generate_from_db(db, request)
 
 
 @router.post("/quizzes/blueprint", dependencies=[Depends(require_internal_auth)])
 async def blueprint(request: QuizGenerationRequest) -> BlueprintResponse:
-    """The composition a quiz of this kind would be asked for.
-
-    Exposed so a caller can see what will be attempted before paying for a
-    generation run.
-    """
+    """The composition a quiz of this kind would be asked for."""
     plan = request.blueprint or default_blueprint(
         request.assessment_type, request.topics
     )
@@ -167,12 +127,7 @@ async def blueprint(request: QuizGenerationRequest) -> BlueprintResponse:
 
 @router.post("/attempts/start", dependencies=[Depends(require_internal_auth)])
 async def start(request: StartAttemptRequest) -> AttemptSnapshot:
-    """Freeze a quiz for one student.
-
-    The snapshot is what the attempt is marked against. Persist it and send it
-    back on every subsequent call: it carries the question order, the option
-    order, the feedback policy and the replay guard.
-    """
+    """Freeze a quiz for one student."""
     return start_attempt(
         request.quiz,
         student_uuid=request.student_uuid,
@@ -185,11 +140,7 @@ async def start(request: StartAttemptRequest) -> AttemptSnapshot:
 async def attempt_questions(
     request: AttemptQuestionsRequest,
 ) -> AttemptQuestionsResponse:
-    """The questions as the student may see them right now.
-
-    Everything that reveals an answer is stripped until the feedback policy
-    allows it, and the options come back in the order the attempt froze.
-    """
+    """The questions as the student may see them right now."""
     visible = may_reveal_feedback(request.snapshot, request.attempt_submitted)
     return AttemptQuestionsResponse(
         questions=[
@@ -202,18 +153,7 @@ async def attempt_questions(
 
 @router.post("/attempts/answers", dependencies=[Depends(require_internal_auth)])
 async def submit_answer(request: SubmitAnswerRequest) -> SubmitAnswerResponse:
-    """Mark one answer.
-
-    Returns two views of the mark. `evaluation` is the record to persist;
-    `student_view` is what may be shown right now, and is the one to forward
-    whenever `feedback_withheld` is true.
-
-    Idempotent on `submission.submission_uuid`. A retry returns the snapshot
-    unchanged with `duplicate: true` and emits no second evidence event.
-
-    Multiple choice, true/false, ordering, matching, numeric answers and known
-    code output are marked by comparison; nothing here calls a model.
-    """
+    """Mark one answer."""
     snapshot, outcome = mark_answer(
         request.snapshot, request.question, request.submission
     )
@@ -222,11 +162,7 @@ async def submit_answer(request: SubmitAnswerRequest) -> SubmitAnswerResponse:
 
 @router.post("/attempts/resume", dependencies=[Depends(require_internal_auth)])
 async def resume_attempt(request: ResumeRequest) -> ResumeResponse:
-    """Pick up an interrupted attempt.
-
-    Answers already submitted are kept, the question order is unchanged, and
-    what comes back is the part never reached.
-    """
+    """Pick up an interrupted attempt."""
     snapshot, remaining = resume(request.snapshot)
     return ResumeResponse(
         snapshot=snapshot,
@@ -237,12 +173,7 @@ async def resume_attempt(request: ResumeRequest) -> ResumeResponse:
 
 @router.post("/attempts/complete", dependencies=[Depends(require_internal_auth)])
 async def complete(request: CompleteRequest) -> QuizResult:
-    """Assemble the result of a finished attempt.
-
-    Invalidated questions are excluded from the score rather than marked wrong.
-    No mastery: Phase 8 owns that, and a percentage here is the share of the
-    marks on this quiz and nothing more.
-    """
+    """Assemble the result of a finished attempt."""
     return build_result(
         request.snapshot,
         request.quiz,
@@ -254,23 +185,13 @@ async def complete(request: CompleteRequest) -> QuizResult:
 
 @router.post("/questions/report", dependencies=[Depends(require_internal_auth)])
 async def report_question(request: ReportRequest) -> ReportOutcome:
-    """Record that a student disputes a question.
-
-    The report is not assumed correct - most are not upheld. What changes is
-    that the question stops being delivered and its evidence enters `disputed`
-    until somebody reviews it.
-    """
+    """Record that a student disputes a question."""
     return event_ops.apply_report(request.report, request.question)
 
 
 @router.post("/questions/invalidate", dependencies=[Depends(require_internal_auth)])
 async def invalidate_question(request: InvalidateRequest) -> InvalidationOutcome:
-    """Confirm a question is broken.
-
-    Nothing is deleted. Delivery stops, the evidence turns invalid, and the
-    history stays readable so Phase 8 can recompute rather than being handed a
-    different past.
-    """
+    """Confirm a question is broken."""
     return event_ops.invalidate(request.request, request.question)
 
 
@@ -278,13 +199,7 @@ async def invalidate_question(request: InvalidateRequest) -> InvalidationOutcome
 async def revalidate_questions(
     request: QuestionRevalidationRequest,
 ) -> RevalidationResult:
-    """Re-check a topic's questions against the material as it stands now.
-
-    Send `active_chunk_uuids` after a deletion or re-upload. A question that
-    loses every source stops being deliverable; one that keeps a source has its
-    references updated. Reprocessing a file does not retire its questions -
-    they are re-pointed by content.
-    """
+    """Re-check a topic's questions against the material as it stands now."""
     context = ConfirmedTopicContext(
         topic_uuid=request.topic.topic_uuid,
         title=request.topic.title,
@@ -299,12 +214,7 @@ async def revalidate_questions(
 
 @router.get("/policy", dependencies=[Depends(require_internal_auth)])
 async def policy() -> dict:
-    """The assessment policy and validator versions in force.
-
-    Returned so a question validated last term stays explainable: a disputed
-    mark can be re-checked against the rules that produced it rather than the
-    rules in force when the complaint arrived.
-    """
+    """The assessment policy and validator versions in force."""
     from app.assessments.policy import get_policy
     from app.assessments.schemas import (
         ASSESSMENT_POLICY_VERSION,

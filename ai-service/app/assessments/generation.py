@@ -1,34 +1,4 @@
-"""The quiz generation pipeline.
-
-Confirmed topics in, a validated quiz out, or an honest account of why not.
-
-The order is the point:
-
-    confirmed topic -> coverage -> retrieval -> evidence resolver -> blueprint
-    -> candidates -> eleven validators -> deduplication -> composition -> quiz
-
-The evidence resolver runs *before* anything is generated, which is what makes
-the central rule hold by construction: a topic the material cannot assess never
-reaches the generator, so there is nothing to check afterwards and no chance
-for a model's general knowledge of the subject to fill the gap.
-
-**The blueprint is a request, not a demand.** A topic quiz asks for two recall,
-three understanding, two application and one transfer question. Where the
-material supports one sentence, it supports recall and nothing beyond it, and
-the honest answer is fewer questions plus a statement of what could not be
-built. Three hallucinated hard-application questions are worse than three
-missing ones, and only one of those two outcomes is fixed by uploading a
-lecture.
-
-So a shortfall is a first-class part of the result rather than an error. "You
-asked for ten and the material supports six, and the four missing are hard
-application items" is a useful thing to be able to say - to the student, and to
-whoever has to decide what to upload.
-
-Reuse comes before generation. A validated question whose sources are still
-active and whose topic is still confirmed is used again rather than rebuilt,
-which is what stops every quiz costing a full generation run.
-"""
+"""The quiz generation pipeline."""
 
 from __future__ import annotations
 
@@ -72,8 +42,7 @@ from app.tutor.schemas import ConfirmedTopicContext
 logger = structlog.get_logger(__name__)
 
 
-# How a blocked evidence verdict becomes a generation status. Each names a
-# different gap and a different thing for the student to do about it.
+# Each names a different gap and a different thing to do about it.
 _BLOCKED: dict[ReasonCode, GenerationStatus] = {
     ReasonCode.NO_RESULTS: GenerationStatus.MISSING_SOURCE_COVERAGE,
     ReasonCode.TOPIC_ABSENT: GenerationStatus.MISSING_SOURCE_COVERAGE,
@@ -84,9 +53,8 @@ _BLOCKED: dict[ReasonCode, GenerationStatus] = {
     ReasonCode.UNRELIABLE_EXTRACTION: GenerationStatus.BLOCKED_LOW_CONFIDENCE,
 }
 
-# Which questions are worth most when the count has to be cut. Application and
-# transfer items are what separate a quiz from a vocabulary test, so truncation
-# must not be by arrival order.
+# Application and transfer separate a quiz from a vocabulary test, so
+# truncation must not be by arrival order.
 _SKILL_VALUE: dict[SkillType, int] = {
     SkillType.TRANSFER: 6,
     SkillType.APPLICATION: 5,
@@ -102,13 +70,7 @@ def default_blueprint(
     topics: list[TopicRef],
     policy: AssessmentPolicy | None = None,
 ) -> QuizBlueprint:
-    """The composition a quiz of this kind should have.
-
-    Built from the policy's skill mix rather than a flat count, because "eight
-    questions" says nothing about whether the quiz measures anything. A topic
-    quiz of eight recall items and one of eight mixed items are different
-    instruments with the same length.
-    """
+    """The composition a quiz of this kind should have."""
     active = policy or get_policy()
     limits = active.blueprint
     count = limits.count_for(assessment_type)
@@ -215,9 +177,7 @@ def _to_question(
         source_refs=list(candidate.source_refs),
         source_sentence=candidate.source_sentence,
         fingerprint=candidate.fingerprint,
-        # A question the gate flagged is stored as needing review, never
-        # silently published and never silently discarded. Only VALIDATED
-        # reaches a student.
+        # Never silently published, never silently discarded. Only VALIDATED ships.
         validity_status=(
             QuestionValidity.VALIDATED
             if validation.status is ValidationStatus.VALID
@@ -232,12 +192,7 @@ def _to_question(
 
 
 def _snapshot(evidence: TopicEvidence) -> str:
-    """A fingerprint of the material a question was built on.
-
-    Derived from the chunks used, so a re-extraction that changes the text
-    produces a different snapshot and a re-upload that changes nothing does
-    not.
-    """
+    """A fingerprint of the material a question was built on."""
     digest = hashlib.sha256()
     for result in sorted(evidence.supporting, key=lambda r: str(r.chunk_uuid)):
         digest.update(result.text.encode())
@@ -249,12 +204,7 @@ def _compose(
     blueprint: QuizBlueprint,
     policy: AssessmentPolicy,
 ) -> tuple[list[Question], list[UnfulfilledRequirement]]:
-    """Fill the blueprint from what was actually validated.
-
-    Slots are filled in order and what cannot be filled is reported. The
-    leftover capacity is then topped up by value, so a quiz short of its
-    transfer question does not also come back short of its total.
-    """
+    """Fill the blueprint from what was actually validated."""
     remaining = list(pool)
     chosen: list[Question] = []
     unfulfilled: list[UnfulfilledRequirement] = []
@@ -281,9 +231,7 @@ def _compose(
                 )
             )
 
-    # Top up to the requested length with the most valuable of what is left,
-    # rather than leaving a quiz short for the sake of a mix nobody asked to be
-    # strict about.
+    # Better than leaving a quiz short for a mix nobody asked to be strict about.
     shortfall = blueprint.question_count - len(chosen)
     if shortfall > 0 and remaining:
         remaining.sort(key=lambda q: -_SKILL_VALUE.get(q.skill_type, 1))
@@ -296,12 +244,7 @@ def _compose(
 def _reusable(
     request: QuizGenerationRequest, topic: TopicRef, evidence: TopicEvidence
 ) -> list[Question]:
-    """Stored questions that may be used again.
-
-    Four conditions, all necessary. The source snapshot is the one people
-    forget: a question validated against material that has since been
-    re-extracted is a question whose answer key nobody has re-checked.
-    """
+    """Stored questions that may be used again."""
     snapshot = _snapshot(evidence)
     recent = set(request.recent_question_fingerprints)
     usable: list[Question] = []
@@ -316,8 +259,7 @@ def _reusable(
         if question.source_snapshot and question.source_snapshot != snapshot:
             continue
         if question.fingerprint and question.fingerprint in recent:
-            # Asked recently. Reusing it tests whether they remember the
-            # question rather than the material.
+            # Reusing it tests memory of the question, not of the material.
             continue
         usable.append(question)
     return usable
@@ -328,11 +270,7 @@ def generate_for_topics(
     evidence_by_topic: dict[UUID, TopicEvidence],
     policy: AssessmentPolicy | None = None,
 ) -> QuizGenerationResult:
-    """Build a quiz from evidence already gathered for each topic.
-
-    Separated from retrieval so the pipeline can be tested against known
-    material without a database, which is how nearly all of it is tested.
-    """
+    """Build a quiz from evidence already gathered for each topic."""
     active = policy or get_policy()
     blueprint = request.blueprint or default_blueprint(
         request.assessment_type, request.topics, active
@@ -423,8 +361,7 @@ def generate_for_topics(
         blocked_single.candidates_considered = candidates_seen
         return blocked_single
 
-    # Only validated questions reach a student. Ones needing review are kept in
-    # the result for a human but never composed into the quiz.
+    # Ones needing review stay in the result for a human, never in the quiz.
     deliverable = [q for q in pool if q.is_deliverable]
     if not deliverable:
         return QuizGenerationResult(
@@ -505,11 +442,7 @@ def generate_from_db(
     request: QuizGenerationRequest,
     policy: AssessmentPolicy | None = None,
 ) -> QuizGenerationResult:
-    """Retrieve each topic's evidence and build the quiz, in one call.
-
-    Retrieval goes through Phase 2 with the course applied in SQL, so material
-    from another course cannot reach a question.
-    """
+    """Retrieve each topic's evidence and build the quiz, in one call."""
     evidence_by_topic: dict[UUID, TopicEvidence] = {}
     for topic in request.topics:
         if topic.excluded:

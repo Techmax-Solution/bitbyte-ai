@@ -1,11 +1,4 @@
-"""Course map endpoints.
-
-The contract Laravel codes against: internal-only access, a proposal shape that
-survives JSON, and the guarantee that no route here confirms anything.
-
-Generation is stubbed, because what is under test is the surface rather than the
-pipeline. The pipeline has its own tests, with and without a database.
-"""
+"""Course map endpoints."""
 
 from uuid import uuid4
 

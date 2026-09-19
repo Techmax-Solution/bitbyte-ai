@@ -1,8 +1,4 @@
-"""Job submission and status endpoints.
-
-This is the whole surface Laravel needs for asynchronous work: submit, poll,
-cancel. Long-running AI work never blocks an HTTP request (PRD 24).
-"""
+"""Job submission and status endpoints."""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -27,11 +23,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 async def submit_job(
     request: JobRequest, store: JobStore = Depends(get_job_store)
 ) -> JobStatus:
-    """Accept work and return a job_uuid immediately.
-
-    202 rather than 201: the job is accepted, not complete. Laravel polls the
-    status endpoint or waits for the callback.
-    """
+    """Accept work and return a job_uuid immediately."""
     now = datetime.now(UTC)
     job = JobStatus(
         job_uuid=uuid4(),
@@ -71,11 +63,7 @@ async def get_job(
 async def cancel_job(
     job_uuid: UUID, store: JobStore = Depends(get_job_store)
 ) -> JobStatus:
-    """Cancel a job. Idempotent: cancelling a terminal job returns it unchanged.
-
-    A cancelled job may still be sitting in the pending queue; the worker skips
-    any claimed job that is no longer QUEUED rather than running it.
-    """
+    """Cancel a job. Idempotent: cancelling a terminal job returns it unchanged."""
     job = store.get(job_uuid)
     if job is None:
         raise HTTPException(

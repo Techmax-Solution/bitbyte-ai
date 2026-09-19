@@ -1,23 +1,4 @@
-"""Building a student's plan.
-
-The orchestrator. Takes one snapshot of everything Laravel knows and returns
-the three planning levels together: a roadmap per course, how the week's time
-divides between them, and one mission for today.
-
-Two properties are worth naming because they are easy to lose.
-
-**Stability.** Running the planner twice over unchanged inputs returns the same
-plan. That sounds obvious and is not: any tie broken by dictionary order or set
-iteration produces a plan that reshuffles itself every time the page is opened,
-and a plan that changes for no reason is one nobody can follow. Every ordering
-here is total, and the snapshot hash makes an unchanged rerun recognisable
-rather than merely likely.
-
-**Honesty about the week.** The capacity report states the shortfall between
-what the coming week needs and what it holds. Silently dropping the excess and
-reporting a complete week would be the comfortable option and a lie the student
-discovers at the exam.
-"""
+"""Building a student's plan."""
 
 from __future__ import annotations
 
@@ -47,17 +28,11 @@ PLANNING_HORIZON_DAYS = 7
 
 
 def snapshot_hash(snapshot: PlanningSnapshot, policy: PlanningPolicy) -> str:
-    """A fingerprint of the inputs a plan was built from.
-
-    Version numbers and states rather than content. The point is to recognise
-    an unchanged rerun, and copying a student's course material into a hash
-    would move private data somewhere it has no reason to be.
-    """
+    """A fingerprint of the inputs a plan was built from."""
     digest = hashlib.sha256()
     digest.update(f"{snapshot.student_uuid}|{snapshot.semester_uuid}\n".encode())
-    # Hashed by content rather than by version. Laravel is not obliged to bump
-    # a version when a student edits their schedule, and a plan built against
-    # last week's hours would look unchanged while being wrong.
+    # Hashed by content: Laravel need not bump a version when a student edits
+    # their schedule, and a stale plan would look unchanged while being wrong.
     availability = snapshot.availability
     digest.update(f"availability:{availability.version}\n".encode())
     for day in sorted(availability.weekly, key=lambda d: d.weekday):
@@ -86,12 +61,7 @@ def snapshot_hash(snapshot: PlanningSnapshot, policy: PlanningPolicy) -> str:
 
 
 def _past_assessment_warnings(snapshot: PlanningSnapshot, today: date) -> list[str]:
-    """Assessment dates that have already gone.
-
-    Reported rather than planned towards or silently ignored. A date in the
-    past is almost always a stale record, and the student is the only one who
-    can say whether it should be corrected or archived.
-    """
+    """Assessment dates that have already gone."""
     warnings: list[str] = []
     for course in snapshot.active_courses:
         for assessment in course.assessments:
@@ -105,12 +75,7 @@ def _past_assessment_warnings(snapshot: PlanningSnapshot, today: date) -> list[s
 def _allocations(
     snapshot: PlanningSnapshot, mission, candidates
 ) -> list[CourseAllocation]:
-    """How the session divided between courses, and what waited.
-
-    Deferred minutes are recorded per course so the trade-off is visible: a
-    student can see that their quietest course was not forgotten but outranked,
-    which is a different message from silence.
-    """
+    """How the session divided between courses, and what waited."""
     titles = {course.uuid: course.title for course in snapshot.courses}
     allocated: dict = {}
     priorities: dict = {}
@@ -156,13 +121,7 @@ def build_plan(
     policy: PlanningPolicy | None = None,
     now: datetime | None = None,
 ) -> StudentPlan:
-    """Produce the complete plan for one student.
-
-    `for_date` on the snapshot wins when Laravel supplies it; otherwise the
-    student's local day is derived from their timezone. Server-local dates are
-    never used, because a mission generated either side of midnight has to
-    belong to the day the student is actually living in.
-    """
+    """Produce the complete plan for one student."""
     active = policy or get_policy()
     today = snapshot.for_date or local_today(snapshot.timezone, now)
 
@@ -170,10 +129,8 @@ def build_plan(
     candidates = generate_candidates(snapshot, today, active)
     mission = compose(snapshot, candidates, today, active)
 
-    # A session already under way is not replaced. Someone twenty minutes into
-    # an evening should not find the work swapped out because an unrelated
-    # course got a new assessment date; the change belongs to the next mission.
-    # Laravel keeps showing the mission it already has.
+    # Someone mid-session should not find the work swapped out; the change
+    # belongs to the next mission.
     if snapshot.active_mission_uuid is not None:
         mission = None
 
@@ -185,8 +142,7 @@ def build_plan(
                 mission.activities, mission.planned_minutes
             )
 
-    # What the week would need if every high-priority item were done. Compared
-    # against real capacity so a shortfall is stated rather than absorbed.
+    # Compared against real capacity, so a shortfall is stated not absorbed.
     required = sum(
         item.estimated_minutes
         for roadmap in roadmaps

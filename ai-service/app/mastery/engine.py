@@ -1,33 +1,4 @@
-"""The mastery calculation.
-
-Deterministic, versioned, and entirely arithmetic. No language model is asked
-how well a student understands anything - not here and not anywhere that feeds
-here. A model may later turn the reason codes this produces into a readable
-sentence, but it may never be the thing that decides them, because then the
-explanation and the estimate could disagree and only the explanation is visible.
-
-The calculation has two halves that answer different questions.
-
-**The score** is a weighted mean of how right the answers were, where the weight
-says how informative each answer was. That handles difficulty, hints, source
-quality and age.
-
-**The state** is not read off the score. It is gated on properties the score
-cannot express: variety, independence, delayed retrieval, subskill coverage,
-consistency. This is the answer to "8/10 = 80% mastery" - the same 8/10 means
-different things, and the gates are where the difference lives. Ten easy
-questions answered correctly in one sitting can produce an excellent score and
-still not reach Secure, because nothing in that evidence shows the knowledge
-survived the afternoon.
-
-**Confidence is a third thing**, about the evidence rather than the student. One
-correct hard answer might justify Developing at Low confidence. Twelve varied
-delayed successes justify High confidence whatever the score.
-
-Determinism is a requirement, not a nicety: given the same evidence, the same
-policy version and the same timestamps, this must return exactly the same
-result. A disputed estimate that cannot be reproduced cannot be defended.
-"""
+"""The mastery calculation."""
 
 from __future__ import annotations
 
@@ -81,12 +52,7 @@ def _step_down(state: MasteryState) -> MasteryState:
 
 
 def evidence_hash(evidence: Sequence[LearningEvidence]) -> str:
-    """Identify the exact evidence set behind a snapshot.
-
-    Lets a later rebuild tell "the model changed" from "the evidence changed",
-    which are the two explanations for a moved estimate and need different
-    responses.
-    """
+    """Identify the exact evidence set behind a snapshot."""
     digest = hashlib.sha256()
     for item in sorted(evidence, key=lambda e: str(e.source_event_uuid)):
         digest.update(str(item.source_event_uuid).encode())
@@ -99,22 +65,7 @@ def demonstration_breadth(
     report: coverage_module.CoverageReport | None,
     policy: MasteryPolicy,
 ) -> float:
-    """How much of what "understanding a topic" means has actually been shown.
-
-    Accuracy answers "were the answers right". It cannot answer "right about
-    how much, in how many ways, and did it last" - and a student who answered
-    ten easy recognition questions correctly in one sitting has not demonstrated
-    the same thing as one who applied the idea unaided three weeks running, even
-    though both were right every time.
-
-    So the raw accuracy is scaled by how broadly it was demonstrated. Without
-    this the model would report a confident 100% next to a state of Developing,
-    which is incoherent to anyone reading it: the number and the words would be
-    describing different things.
-
-    Floored well above zero, because narrow evidence is still evidence. This
-    attenuates a claim; it does not deny it.
-    """
+    """How much of what "understanding a topic" means has actually been shown."""
     gates = policy.gates
 
     parts = [
@@ -136,12 +87,7 @@ def confidence_for(
     now: datetime,
     policy: MasteryPolicy,
 ) -> tuple[Confidence, list[ReasonCode]]:
-    """How much the estimate should be trusted.
-
-    Built from the evidence, never from the score. A student can be plausibly
-    Secure on thin evidence - the state describes what the answers suggest, and
-    confidence describes how much there is to suggest it with.
-    """
+    """How much the estimate should be trusted."""
     rules = policy.confidence
     reasons: list[ReasonCode] = []
 
@@ -166,14 +112,12 @@ def confidence_for(
     if level is not Confidence.HIGH and signals.varieties <= 1:
         reasons.append(ReasonCode.LOW_EVIDENCE_VARIETY)
 
-    # Evidence that all arrived in one sitting says little about retention,
-    # whatever its volume.
+    # One sitting says little about retention, whatever its volume.
     if signals.distinct_days <= 1 and signals.counted_count > 1:
         reasons.append(ReasonCode.SAME_SESSION_ONLY)
         level = min(level, Confidence.MEDIUM, key=lambda c: c.rank)
 
-    # Age reduces confidence rather than the estimate: the question is what the
-    # student understands now, and nobody has asked recently.
+    # Age reduces confidence, not the estimate: nobody has asked recently.
     stale_days = days_since(signals.last_assessed_at, now)
     if stale_days is not None and stale_days > rules.staleness_days:
         reasons.append(ReasonCode.EVIDENCE_AGED)
@@ -196,20 +140,7 @@ def _lower(level: Confidence) -> Confidence:
 def _candidate_state(
     score: float, previous: MasteryState, policy: MasteryPolicy
 ) -> MasteryState:
-    """The state the score alone would justify, with hysteresis.
-
-    Entering a state takes a clearly better score than keeping one already held.
-    Without that gap a student sitting near a boundary flickers between two
-    states with every answer, which reads as the system being arbitrary rather
-    than as their understanding being borderline.
-
-    The floor is `EMERGING`, never `NOT_ENOUGH_EVIDENCE`. This function is only
-    reached once the evidence floor has been cleared, and at that point a low
-    score means the student is finding the topic hard - which is a finding, and
-    a different one from "nobody has asked". Returning "not enough evidence" for
-    a student who has answered eight questions badly would hide the clearest
-    signal the system has that they need help.
-    """
+    """The state the score alone would justify, with hysteresis."""
     held = previous if previous in _LADDER else MasteryState.NOT_ENOUGH_EVIDENCE
 
     for state in reversed(_LADDER[2:]):
@@ -229,12 +160,7 @@ def _apply_gates(
     confidence: Confidence,
     policy: MasteryPolicy,
 ) -> tuple[MasteryState, list[ReasonCode]]:
-    """Hold a state down when the evidence does not support the claim.
-
-    Each gate is a specific claim being checked. Secure claims repeated success
-    with reasonable independence across more than one day. Strong additionally
-    claims breadth and durability. A good score is necessary for neither.
-    """
+    """Hold a state down when the evidence does not support the claim."""
     gates = policy.gates
     reasons: list[ReasonCode] = []
 
@@ -293,13 +219,7 @@ def _reason_codes(
     report: coverage_module.CoverageReport,
     policy: MasteryPolicy,
 ) -> list[ReasonCode]:
-    """Why the estimate is what it is, as deterministic findings.
-
-    Every code here is the output of a check over the evidence. This is what a
-    student-facing explanation is built from, and building it the other way
-    round - writing a sentence and picking codes to match - is how an
-    explanation ends up describing something the model did not do.
-    """
+    """Why the estimate is what it is, as deterministic findings."""
     reasons: list[ReasonCode] = []
 
     if signals.independent_successes >= 2 and signals.recent_events:
@@ -338,18 +258,7 @@ def _reason_codes(
 def display_percentage(
     state: MasteryState, score: float | None, policy: MasteryPolicy
 ) -> int | None:
-    """The number to show beside the state, kept inside that state's band.
-
-    A student reading "Developing, 89%" will reasonably ask why they are not
-    Secure. The real answer is that their evidence covers one corner of the
-    topic - which the 89% does not convey, because it is an accuracy and they
-    will read it as a mastery. Clamping into the band makes the pair say one
-    thing instead of two.
-
-    The raw `internal_score` is untouched and remains what a rebuild is checked
-    against. This is presentation, and it is done here rather than in the
-    frontend so that every client shows the same number.
-    """
+    """The number to show beside the state, kept inside that state's band."""
     if score is None or state is MasteryState.NOT_ENOUGH_EVIDENCE:
         return None
 
@@ -366,8 +275,7 @@ def display_percentage(
         MasteryState.STRONG: (policy.thresholds.strong_enter, 1.0),
     }
     low, high = bands[state]
-    # Stop just below the next band so the boundary value never appears under
-    # the lower state.
+    # Just below the next band, so the boundary never appears under it.
     ceiling = high if state is MasteryState.STRONG else high - 0.01
     return round(max(low, min(score, ceiling)) * 100)
 
@@ -407,12 +315,7 @@ def estimate(
     now: datetime | None = None,
     policy: MasteryPolicy | None = None,
 ) -> TopicMasterySnapshot:
-    """What the evidence currently says about one topic.
-
-    `previous_state` feeds the hysteresis and nothing else: it decides which
-    threshold applies, never what the evidence means. Passing the wrong one
-    changes stability, not correctness.
-    """
+    """What the evidence currently says about one topic."""
     active = policy or get_policy()
     moment = now or utcnow()
 
@@ -430,9 +333,8 @@ def estimate(
     )
 
     if below_floor:
-        # The honest answer is that nobody knows. Not zero: a topic nobody has
-        # been asked about has not been failed, and displaying 0% would be a
-        # claim about the student that no evidence supports.
+        # Not zero: a topic nobody has been asked about has not been failed, and 0%
+        # would be a claim about the student that no evidence supports.
         snapshot = TopicMasterySnapshot(
             student_uuid=student_uuid,
             course_uuid=course_uuid,
@@ -474,9 +376,8 @@ def estimate(
     state, gate_reasons = _apply_gates(state, signals, confidence, active)
     state = coverage_module.caps_state(report, state, active)
 
-    # A run of recent failures should register even where the long history is
-    # good. Not a collapse - one step, once - because months of evidence is not
-    # undone by a bad week, and a bad week is not nothing either.
+    # One step, once: months of evidence is not undone by a bad week, and a
+    # bad week is not nothing either.
     if signals.recent_failures >= 2 and state in {
         MasteryState.SECURE,
         MasteryState.STRONG,
@@ -533,12 +434,7 @@ def estimate(
 def _score_slice(
     evidence: Sequence[LearningEvidence], now: datetime, policy: MasteryPolicy
 ) -> tuple[MasteryState, float | None, Confidence, float]:
-    """Estimate one subskill using the same rules as the whole topic.
-
-    The same calculation over a subset rather than a simpler second one, so a
-    subskill and its parent can never disagree about what the same evidence
-    means.
-    """
+    """Estimate one subskill using the same rules as the whole topic."""
     contributions = [weigh(item, now, policy) for item in evidence]
     signals = summarise(evidence, contributions, now, policy)
     records = misconception_module.aggregate(evidence, now, policy)

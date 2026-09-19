@@ -1,32 +1,4 @@
-"""Lesson planning.
-
-The sequence of a lesson, fitted to the time the student actually has.
-
-A plan, not a lesson. Nothing here writes a word of teaching content: it
-decides that this twenty-minute activity is eight steps, that step four asks
-for a prediction, and that step six checks what stuck. The words are generated
-one step at a time as the student reaches them, which is what lets the lesson
-adapt to a wrong answer, costs nothing for steps nobody reaches, and survives a
-pause without being thrown away.
-
-Two rules shape every plan.
-
-**One objective.** "Learn SQL" is not an objective, it is a module. A session
-has one thing the student should be able to do at the end, taken from the
-confirmed course map where the lecturer stated it and derived from the topic
-where they did not - never invented from adjacent material.
-
-**Fit the budget.** Phase 4 said twenty minutes because that is what the
-student has today. A lesson built for an hour is not a more generous lesson, it
-is one they abandon at the halfway point, and abandoned lessons teach them that
-the plan is not to be believed.
-
-Fitting is done by trimming a complete template rather than growing a minimal
-one, because the full sequence is the pedagogically sound one and what a short
-session gives up should be a recorded decision rather than an accident. What a
-longer session earns is more interaction, not more prose: an hour of reading is
-not deeper than ten minutes of reading, it is just longer.
-"""
+"""Lesson planning."""
 
 from __future__ import annotations
 
@@ -49,9 +21,7 @@ from app.tutor.schemas import (
 logger = structlog.get_logger(__name__)
 
 
-# Which interaction each interactive step asks for. Chosen by what the step is
-# for rather than by variety: a prediction step that asks for a definition is a
-# prediction step in name only.
+# Chosen by what the step is for: a prediction asking for a definition is not one.
 _STEP_INTERACTIONS: dict[StepType, InteractionType] = {
     StepType.ACTIVATE: InteractionType.SHORT_ANSWER,
     StepType.PREDICTION: InteractionType.PREDICTION,
@@ -63,10 +33,8 @@ _STEP_INTERACTIONS: dict[StepType, InteractionType] = {
     StepType.MISCONCEPTION_REPAIR: InteractionType.SHORT_ANSWER,
 }
 
-# Dropped first when the budget is short. Ordered by what a lesson loses least
-# by losing: activation is a warm-up, a summary repeats what was just said, and
-# a second example is a luxury. The interaction steps are last because a lesson
-# without one is a document.
+# Ordered by what a lesson loses least by losing. Interactions go last,
+# because a lesson without one is a document.
 _TRIM_ORDER: tuple[StepType, ...] = (
     StepType.SUMMARY,
     StepType.DIAGRAM,
@@ -78,8 +46,7 @@ _TRIM_ORDER: tuple[StepType, ...] = (
     StepType.RECALL,
 )
 
-# Added when there is room, in order. Every one of these asks something of the
-# student, because that is what more time should buy.
+# Every one asks something of the student: that is what more time buys.
 _EXPANSION_ORDER: tuple[StepType, ...] = (
     StepType.EXAMPLE,
     StepType.EXPLAIN,
@@ -88,8 +55,7 @@ _EXPANSION_ORDER: tuple[StepType, ...] = (
     StepType.RECALL,
 )
 
-# What a step is for, stated in one line so the plan is readable without the
-# generated content. Formatted with the topic title.
+# One line, so the plan is readable without the generated content.
 _STEP_OBJECTIVES: dict[StepType, str] = {
     StepType.ACTIVATE: "Recall what {topic} builds on.",
     StepType.GOAL: "Know what you should be able to do by the end.",
@@ -108,9 +74,8 @@ _STEP_OBJECTIVES: dict[StepType, str] = {
 }
 
 
-# Derived objectives, by session type. Each names the confirmed topic and a
-# concrete thing to do with it. None of them reaches beyond the topic: an
-# objective the material cannot support is a promise the lesson breaks.
+# Each names the confirmed topic. None reaches beyond it: an objective the
+# material cannot support is a promise the lesson breaks.
 _DERIVED_OBJECTIVES: dict[SessionType, str] = {
     SessionType.LEARN_NEW_TOPIC: (
         "Explain what {topic} does and work out its result on a short example."
@@ -133,13 +98,7 @@ _DERIVED_OBJECTIVES: dict[SessionType, str] = {
 def derive_objective(
     topic: ConfirmedTopicContext, session_type: SessionType
 ) -> tuple[str, bool]:
-    """The one thing this session is for, and whether it was inferred.
-
-    The lecturer's stated objective wins whenever there is one. It is the
-    course's own words, it is what the student will be assessed against, and
-    replacing it with a better-phrased derivation would be the service quietly
-    rewriting the course.
-    """
+    """The one thing this session is for, and whether it was inferred."""
     stated = next((o.strip() for o in topic.learning_objectives if o.strip()), "")
     if stated:
         return stated, False
@@ -173,13 +132,7 @@ def _make_step(
 
 
 def _concept_budget(topic: ConfirmedTopicContext, evidence: TopicEvidence) -> int:
-    """How many distinct ideas the material can actually carry.
-
-    Expansion is capped by this. Adding a second explanation step when the
-    source teaches one idea produces a step with nothing new to say, which the
-    model will fill by elaborating - the long monologue arriving by the back
-    door.
-    """
+    """How many distinct ideas the material can actually carry."""
     named = len([c for c in topic.important_concepts if c.strip()])
     sourced = len(evidence.supporting)
     return max(1, min(max(named, sourced), 4))
@@ -201,8 +154,7 @@ def _fit(
 
     chosen = list(types)
 
-    # Trim. Non-essential steps go in a fixed order, and duplicates of a type
-    # go before the first of that type.
+    # Non-essentials in a fixed order, duplicates before the first of that type.
     for candidate in _TRIM_ORDER:
         while total(chosen) > budget_minutes and candidate in chosen:
             if candidate in template.essential and chosen.count(candidate) == 1:
@@ -213,14 +165,11 @@ def _fit(
             warnings.append(f"trimmed:{candidate.value}")
 
     if total(chosen) > budget_minutes:
-        # Only essentials are left and they still overrun. Reporting it is
-        # better than dropping a goal or a check to hit a number: the student
-        # is told the session may run slightly long, which is true.
+        # Better to say the session may run long than to drop a goal or a check.
         warnings.append("minimum_sequence_exceeds_budget")
         return chosen, warnings
 
-    # Expand. Each addition is capped by how many distinct ideas the material
-    # holds, so a long slot over thin material stays short rather than padded.
+    # Capped by the ideas the material holds, so a long slot stays short not padded.
     added_per_type: dict[StepType, int] = {}
     for candidate in _EXPANSION_ORDER:
         while True:
@@ -229,8 +178,7 @@ def _fit(
                 break
             if total(chosen) + timing.minutes_for(candidate) > budget_minutes:
                 break
-            # Placed after the last step of the same kind, so a second
-            # explanation follows the first rather than trailing the summary.
+            # So a second explanation follows the first, not the summary.
             anchor = _last_index(chosen, candidate)
             chosen.insert(anchor + 1, candidate)
             added_per_type[candidate] = added_per_type.get(candidate, 0) + 1
@@ -254,12 +202,7 @@ def plan_lesson(
     evidence: TopicEvidence,
     policy: PedagogyPolicy | None = None,
 ) -> LearningSessionPlan:
-    """Build the step sequence for one mission activity.
-
-    Assumes the evidence gate has already passed. A plan built over material
-    that cannot teach the topic would be a schedule for a lesson nobody can
-    honestly generate.
-    """
+    """Build the step sequence for one mission activity."""
     active = policy or get_policy()
     template = active.template(request.session_type)
     topic = request.topic
@@ -319,12 +262,7 @@ def plan_lesson(
 
 
 def plan_warnings(plan: LearningSessionPlan, budget_minutes: int) -> list[str]:
-    """Problems with a plan worth reporting to the caller.
-
-    Checked after the fact rather than asserted during construction, because a
-    plan that slightly overruns is still worth returning with a warning; one
-    that silently drops every interaction is not.
-    """
+    """Problems with a plan worth reporting to the caller."""
     warnings: list[str] = []
     if plan.planned_minutes > budget_minutes:
         warnings.append("plan_exceeds_activity_budget")

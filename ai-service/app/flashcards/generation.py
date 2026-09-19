@@ -1,30 +1,4 @@
-"""The card generation pipeline.
-
-Confirmed topic in, validated cards out, or an honest account of why not.
-
-The order is the point:
-
-    coverage -> retrieval -> evidence resolver -> candidates -> quality gate
-    -> deduplication -> variety and count caps -> cards
-
-The evidence resolver runs *before* anything is generated. That is what makes
-the product's central rule hold by construction rather than by inspection: a
-topic the uploaded material cannot teach never reaches the generator, so there
-is nothing to check afterwards and no chance for a model's general knowledge of
-the subject to fill the gap. Phases 1 to 3 exist to make that judgement
-possible; this phase would undo all of it by generating first and asking later.
-
-Three states are kept distinct because they send the student to three different
-places, and a single "insufficient evidence" would lose the difference:
-
-- **mention only** - a slide says the word and teaches nothing.
-- **in scope, not taught** - the syllabus lists it and no material covers it.
-- **absent** - the course does not cover it at all.
-
-Nothing here publishes raw generation output. Every candidate passes the
-quality gate, and a run that produces two cards from nine candidates is
-reporting something true about the material rather than failing.
-"""
+"""The card generation pipeline."""
 
 from __future__ import annotations
 
@@ -57,8 +31,7 @@ from app.tutor.schemas import ConfirmedTopicContext, ContentProvenance
 logger = structlog.get_logger(__name__)
 
 
-# How a blocked evidence verdict becomes a generation status. Each maps to a
-# different message and a different thing for the student to do.
+# Each maps to a different message and a different thing for the student to do.
 _BLOCKED: dict[ReasonCode, GenerationStatus] = {
     ReasonCode.NO_RESULTS: GenerationStatus.MISSING_SOURCE_COVERAGE,
     ReasonCode.TOPIC_ABSENT: GenerationStatus.MISSING_SOURCE_COVERAGE,
@@ -69,9 +42,7 @@ _BLOCKED: dict[ReasonCode, GenerationStatus] = {
     ReasonCode.UNRELIABLE_EXTRACTION: GenerationStatus.BLOCKED_LOW_CONFIDENCE,
 }
 
-# Cards a deck benefits from most, when the count has to be cut. A comparison
-# card is worth more than a fourth factual recall, so truncation must not be by
-# arrival order.
+# A comparison card beats a fourth recall, so truncation is not by arrival order.
 _TYPE_VALUE: dict[CardType, int] = {
     CardType.COMPARISON: 5,
     CardType.MISCONCEPTION: 4,
@@ -142,24 +113,13 @@ def _select(
     ceiling: int,
     policy: FlashcardPolicy,
 ) -> list[tuple[FlashcardCandidate, ValidationOutcome]]:
-    """Cut a candidate set down to a deck worth reviewing.
-
-    Two caps, and they do different jobs. The per-type cap stops the deck
-    becoming ten variations of one trivial fact - the ACID letter-by-letter
-    deck the specification warns about. The ceiling stops a rich topic
-    producing fifty cards, which is not a richer deck but a backlog that
-    teaches the student their review queue is not worth opening.
-
-    Ordering is by pedagogical value so that what survives the cut is what a
-    student gains most from, not whatever the extractor happened to find first.
-    """
+    """Cut a candidate set down to a deck worth reviewing."""
     limits = policy.generation
     ordered = sorted(
         accepted,
         key=lambda pair: (
             -_TYPE_VALUE.get(pair[0].card_type, 1),
-            # A valid card outranks one needing review, so a conflicted card
-            # never displaces a clean one.
+            # So a conflicted card never displaces a clean one.
             0 if pair[1] is ValidationOutcome.VALID else 1,
         ),
     )
@@ -198,8 +158,7 @@ def _to_card(
         source_refs=list(candidate.source_refs),
         origin=CardOrigin.AI_GENERATED,
         student_edited=False,
-        # A card the gate flagged is published as needing review rather than
-        # silently accepted or silently dropped. Somebody decides.
+        # Published as needing review rather than silently accepted or dropped.
         status=(
             CardStatus.ACTIVE
             if outcome is ValidationOutcome.VALID
@@ -219,19 +178,13 @@ def generate_for_topic(
     evidence: TopicEvidence,
     policy: FlashcardPolicy | None = None,
 ) -> GenerationResult:
-    """Build cards for one confirmed topic from evidence already gathered.
-
-    Separated from retrieval so the pipeline can be tested against known
-    material without a database, which is how nearly all of it is tested.
-    """
+    """Build cards for one confirmed topic from evidence already gathered."""
     active = policy or get_policy()
 
     if not evidence.is_teachable:
         return _blocked_result(request, evidence)
 
-    # A conflict does not block generation, but every card drawn from the
-    # disputed material is flagged: the sources genuinely say two things, and a
-    # card asserting one of them would be the false certainty this avoids.
+    # Cards from disputed material are flagged: asserting one side is false certainty.
     has_conflict = evidence.support_status is SupportStatus.CONFLICTING
 
     candidates = build_candidates(
@@ -292,8 +245,7 @@ def generate_for_topic(
                 )
             )
             continue
-        # Added to the index as soon as it is accepted, so the rest of this
-        # same batch cannot duplicate it.
+        # So the rest of this same batch cannot duplicate it.
         index.add_candidate(candidate)
         accepted.append((candidate, validation.outcome))
 
@@ -306,10 +258,8 @@ def generate_for_topic(
     selected = _select(accepted, ceiling, active)
     cards = [_to_card(c, outcome, request, evidence) for c, outcome in selected]
 
-    # Candidates cut by the caps are reported too. "We could have made nine and
-    # made five" is information; silently returning five is not. Identified by
-    # identity rather than by slicing, because selection reorders by value and
-    # a positional slice would name the wrong candidates.
+    # "Could have made nine, made five" is information. Identified by identity,
+    # because selection reorders and a positional slice would name the wrong ones.
     chosen = {id(candidate) for candidate, _ in selected}
     for candidate, _ in accepted:
         if id(candidate) in chosen:
@@ -357,11 +307,7 @@ def generate_from_db(
     request: TopicCardRequest,
     policy: FlashcardPolicy | None = None,
 ) -> GenerationResult:
-    """Retrieve this topic's evidence and generate, in one call.
-
-    Retrieval goes through Phase 2 with the course applied in SQL, so material
-    from another course cannot reach a card.
-    """
+    """Retrieve this topic's evidence and generate, in one call."""
     topic = ConfirmedTopicContext(
         topic_uuid=request.topic_uuid,
         title=request.topic_title,
@@ -376,13 +322,7 @@ def generate_from_db(
 
 
 def create_personal_card(request: PersonalCardRequest) -> Flashcard:
-    """Store a card the student wrote themselves.
-
-    Labelled `student_created` with no course provenance, whatever sources they
-    chose to attach. A personal card is a legitimate study aid; it is not
-    evidence about what the course teaches, and the two must not be confused by
-    anything downstream that weighs evidence.
-    """
+    """Store a card the student wrote themselves."""
     now = datetime.now(UTC)
     return Flashcard(
         uuid=uuid_module.uuid4(),
@@ -395,9 +335,8 @@ def create_personal_card(request: PersonalCardRequest) -> Flashcard:
         answer=request.answer.strip(),
         explanation=request.explanation.strip(),
         difficulty=request.difficulty,
-        # Never COURSE_SOURCE, whatever sources they attached: linking a page
-        # is not the same as the page supporting the claim, and this label is
-        # what stops a personal mnemonic being weighed as lecturer evidence.
+        # Linking a page is not the page supporting the claim. This label is what
+        # stops a personal mnemonic being weighed as lecturer evidence.
         provenance_type=ContentProvenance.STUDENT_CREATED,
         source_refs=list(request.source_refs),
         origin=CardOrigin.STUDENT_CREATED,

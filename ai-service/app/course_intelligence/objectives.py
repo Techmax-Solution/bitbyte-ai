@@ -1,27 +1,4 @@
-"""What a topic asks of the student, and what it is made of.
-
-Two things are read out of the material here, and both are read rather than
-written:
-
-**Learning objectives** - what someone should be able to *do*. Only ever lifted
-from a lecturer's own words, either a sentence with a stated cue ("students
-should be able to normalise a schema") or the bullets beneath an Objectives
-heading. Summarising a topic into an objective it never stated is the single
-easiest way to put words in a lecturer's mouth, so an objective the material
-does not contain simply does not exist. When a generation provider is wired up
-it may add some, and every one of them will carry `is_ai_inferred`.
-
-**Important concepts** - the named ideas a topic introduces, taken from
-definitional sentences. "X is defined as", "X refers to", "X stands for": the
-forms where the material itself marks a term as worth naming. Deliberately not
-every capitalised phrase, because the cost of a wrong concept is a flashcard or
-a quiz question about something that is not a concept at all.
-
-The Objectives heading is treated as boilerplate by the outline parser, which
-is correct there: it names a part of the document rather than a course topic.
-Here the same heading is the signal, because its bullets are exactly what is
-being looked for.
-"""
+"""What a topic asks of the student, and what it is made of."""
 
 from __future__ import annotations
 
@@ -47,8 +24,7 @@ _OBJECTIVE_HEADINGS = re.compile(
     r"\b(?:learning\s+)?(?:objectives?|outcomes?|aims?|goals?)\b", re.IGNORECASE
 )
 
-# The lead-in a lecturer writes before stating what a student will be able to
-# do. The objective is whatever follows it.
+# The objective is whatever follows it.
 _OBJECTIVE_CUE = re.compile(
     r"\b(?:"
     r"be\s+able\s+to"
@@ -61,8 +37,7 @@ _OBJECTIVE_CUE = re.compile(
     re.IGNORECASE,
 )
 
-# The forms in which material marks a term as a named idea. Kept narrow: a
-# wrong concept becomes a flashcard about something that is not one.
+# Narrow: a wrong concept becomes a flashcard about something that is not one.
 _DEFINED_TERM = re.compile(
     r"(?:^|(?<=[.;!?])\s)\s*(?:the\s+|an?\s+)?"
     r"(?P<term>[A-Za-z][\w'-]*(?:\s+[\w'-]+){0,3}?)\s+"
@@ -99,17 +74,12 @@ def _usable(text: str) -> bool:
         return False
     if len(stripped.split()) < MIN_OBJECTIVE_WORDS:
         return False
-    # Document text is data. An objective reading like a command to the model is
-    # dropped here for the same reason a heading shaped that way is.
+    # Document text is data, so a command-shaped objective is dropped.
     return not looks_like_instruction(stripped)
 
 
 def extract_objectives(units: list[SourceUnit]) -> list[LearningObjective]:
-    """Lift stated learning objectives from a topic's material.
-
-    Never invents one. An objective with no sentence behind it is a claim about
-    what a lecturer wants, made by something that cannot know.
-    """
+    """Lift stated learning objectives from a topic's material."""
     found: list[LearningObjective] = []
     seen: set[str] = set()
 

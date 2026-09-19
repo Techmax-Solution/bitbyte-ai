@@ -1,27 +1,4 @@
-"""Tutor contracts.
-
-What Laravel sends to start or advance a guided lesson, and what comes back.
-
-Two separations run through everything here and neither may collapse.
-
-**Plan versus content.** A `LearningSessionPlan` is the shape of the lesson:
-seven steps, what each is for, roughly how long. `LessonStepContent` is the
-words of one step. They are generated at different times for a reason - a
-lesson written end to end in advance cannot adapt to the answer given at step
-four, costs tokens for steps the student may never reach, and has to be thrown
-away and rebuilt when they pause.
-
-**Proposal versus record.** Nothing in this module is canonical. The service
-proposes a plan, generates a step, judges an answer and emits evidence event
-*proposals*; Laravel decides what is stored, when a session is complete and
-what a student's progress is. `LearningSessionState` exists so the service can
-be handed the session back on the next request rather than keeping its own
-copy, which is the same division Phase 4 drew for planning and for the same
-reason: two copies of a student's progress drift, and the one that drifts is
-always the one nobody is watching.
-
-Mastery appears nowhere in this file. Phase 5 observes; Phase 8 concludes.
-"""
+"""Tutor contracts."""
 
 from __future__ import annotations
 
@@ -35,14 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.retrieval.answering import Citation, SourceScope
 from app.retrieval.search import SearchResult
 
-# Bumped when the pedagogical rules change: step sequencing, hint escalation,
-# branching or evidence strength. A session generated last month must stay
-# explainable under the rules that produced it.
+# Bumped when pedagogical rules change, so an old session stays explainable.
 PEDAGOGY_VERSION = "1.0.0"
 
-# Bumped when the trusted instruction text sent to a model changes. Stored on
-# every generation so a regression can be traced to a prompt rather than to a
-# model upgrade that happened the same week.
+# Bumped when prompt text changes, so a regression traces to the prompt.
 PROMPT_VERSION = "1.0.0"
 
 # Bumped when the plan structure changes shape.
@@ -53,16 +26,7 @@ LESSON_PLAN_VERSION = "1.0.0"
 
 
 class SessionType(str, Enum):
-    """What kind of learning session this is.
-
-    The type decides the step sequence, so it is an input rather than something
-    the service infers. Laravel knows why the activity was planned; guessing it
-    back from the topic would be a worse answer to a question already answered.
-
-    Quizzes, cumulative review and mock exams are deliberately absent. Those are
-    assessment, they need the Phase 7 quality gates, and a lesson-embedded check
-    must never be mistaken for one.
-    """
+    """What kind of learning session this is."""
 
     LEARN_NEW_TOPIC = "learn_new_topic"
     PREREQUISITE_REVIEW = "prerequisite_review"
@@ -73,11 +37,7 @@ class SessionType(str, Enum):
 
 
 class StepType(str, Enum):
-    """What one step of a lesson is for.
-
-    Each step does one job. A step that explains, demonstrates and tests at once
-    is the 1,500-word monologue this phase exists to avoid.
-    """
+    """What one step of a lesson is for."""
 
     ACTIVATE = "activate"
     GOAL = "goal"
@@ -96,12 +56,7 @@ class StepType(str, Enum):
 
 
 class InteractionType(str, Enum):
-    """How the student is asked to participate.
-
-    Only types the material can actually support are used. A calculation step
-    over a source containing no worked numbers produces a question with no
-    answer in the course.
-    """
+    """How the student is asked to participate."""
 
     MULTIPLE_CHOICE = "multiple_choice"
     TRUE_FALSE = "true_false"
@@ -117,11 +72,7 @@ class InteractionType(str, Enum):
 
 
 class StepStatus(str, Enum):
-    """Where one step stands.
-
-    COMPLETED is load-bearing: a completed step is never regenerated, however
-    many times the page is refreshed or the provider changes underneath.
-    """
+    """Where one step stands."""
 
     PENDING = "pending"
     ACTIVE = "active"
@@ -130,12 +81,7 @@ class StepStatus(str, Enum):
 
 
 class SessionState(str, Enum):
-    """Where the session stands.
-
-    A deterministic state machine owns these values (`app/tutor/state.py`). No
-    model is ever asked to choose one: a language model picking the value that
-    decides whether a student's progress is saved is a category error.
-    """
+    """Where the session stands."""
 
     PLANNED = "planned"
     STARTED = "started"
@@ -155,12 +101,7 @@ class SessionState(str, Enum):
 
 
 class CorrectnessState(str, Enum):
-    """How an answer stood up.
-
-    Five values rather than two. Collapsing PARTIALLY_CORRECT into INCORRECT
-    throws away the most useful thing a tutor can know - which part the student
-    already has - and produces feedback that restarts them from nothing.
-    """
+    """How an answer stood up."""
 
     CORRECT = "correct"
     PARTIALLY_CORRECT = "partially_correct"
@@ -170,12 +111,7 @@ class CorrectnessState(str, Enum):
 
 
 class HintLevel(int, Enum):
-    """How much has been given away.
-
-    An ordered ladder, because the number is evidence. Phase 8 must be able to
-    tell an independent success from a success after a worked step, and it can
-    only do that if the level travels with the event.
-    """
+    """How much has been given away."""
 
     NONE = 0
     DIRECTIONAL = 1
@@ -185,31 +121,18 @@ class HintLevel(int, Enum):
 
 
 class ContentProvenance(str, Enum):
-    """Where a piece of generated content actually came from.
-
-    AI_GENERATED_EXAMPLE is the interesting one. A practice example built from
-    a rule the source teaches is legitimate and useful; citing it as though it
-    appeared in the lecturer's slides is a fabrication. Both facts have to be
-    representable at once.
-    """
+    """Where a piece of generated content actually came from."""
 
     COURSE_SOURCE = "course_source"
     AI_GENERATED_EXAMPLE = "ai_generated_example_from_supported_concept"
     SUPPLEMENTARY = "supplementary"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
-    # Phase 6. A card the student wrote. A legitimate study aid and not a
-    # statement about what the course teaches, so it needs a label of its own
-    # rather than borrowing one that implies either.
+    # Phase 6. A card the student wrote: a study aid, not a claim about the course.
     STUDENT_CREATED = "student_created"
 
 
 class EvidenceStrength(str, Enum):
-    """How much one observation is worth.
-
-    NONE exists so that passive activity can be recorded without pretending it
-    means anything. Opening a lesson, reading it and pressing Continue is a
-    fact about a session, not about a student.
-    """
+    """How much one observation is worth."""
 
     NONE = "none"
     WEAK = "weak"
@@ -227,41 +150,28 @@ class LearningEvidenceType(str, Enum):
     EXPLANATION_RESPONSE = "explanation_response"
     KNOWLEDGE_CHECK = "knowledge_check"
     MISCONCEPTION_OBSERVED = "misconception_observed"
-    # Phase 6. Spaced retrieval practice, which is a different kind of
-    # observation from anything a lesson produces: the same card comes back
-    # weeks later, and whether it was recalled then is the point.
+    # Phase 6. Spaced retrieval: the same card weeks later, and whether it stuck.
     FLASHCARD_REVIEW = "flashcard_review"
-    # Phase 7. A scored answer to a quality-gated question. The strongest
-    # observation this product makes, and still only one observation.
+    # Phase 7. The strongest observation this product makes, and still only one.
     QUIZ_RESPONSE = "quiz_response"
 
 
 class EvidenceSource(str, Enum):
-    """Which part of the product produced an observation.
-
-    Kept distinct from the event type so Phase 8 can weight a lesson-embedded
-    check below a quality-gated Phase 7 quiz without inspecting metadata.
-    """
+    """Which part of the product produced an observation."""
 
     LESSON_STEP = "lesson_step"
     LESSON_INTERACTION = "lesson_interaction"
     LESSON_KNOWLEDGE_CHECK = "lesson_knowledge_check"
     TUTOR_EXCHANGE = "tutor_exchange"
     FLASHCARD_REVIEW = "flashcard_review"
-    # Phase 7. Kept apart from the lesson-embedded check because a
-    # quality-gated quiz answer is worth more than one asked mid-explanation,
-    # and Phase 8 has to be able to tell them apart without reading metadata.
+    # Phase 7. A gated quiz answer outweighs one asked mid-explanation.
     TOPIC_QUIZ = "topic_quiz"
     CUMULATIVE_QUIZ = "cumulative_quiz"
     REVISION_QUIZ = "revision_quiz"
 
 
 class BranchAction(str, Enum):
-    """What the session does next.
-
-    Chosen by rule, not by the model. Branching decided inside a generation call
-    is branching nobody can test, explain or reproduce.
-    """
+    """What the session does next."""
 
     CONTINUE = "continue"
     FOCUSED_FOLLOW_UP = "focused_follow_up"
@@ -274,12 +184,7 @@ class BranchAction(str, Enum):
 
 
 class IntegrityContext(str, Enum):
-    """What the student is doing with the help.
-
-    Laravel supplies this; the service never claims to have detected cheating.
-    The product's job is to be less useful as an answer machine than as a
-    tutor, not to accuse anyone.
-    """
+    """What the student is doing with the help."""
 
     LEARNING = "learning"
     ASSIGNMENT_SUPPORT = "assignment_support"
@@ -298,12 +203,7 @@ class QuickAction(str, Enum):
 
 
 class VisualType(str, Enum):
-    """Shapes a structured visual can take.
-
-    A specification, not a picture. Rendering belongs to the frontend, which
-    knows the viewport; and every one of these carries a text alternative,
-    because a diagram a screen reader cannot convey is not an explanation.
-    """
+    """Shapes a structured visual can take."""
 
     FLOW = "flow"
     RELATIONSHIP = "relationship"
@@ -315,11 +215,7 @@ class VisualType(str, Enum):
 
 
 class NextAction(str, Enum):
-    """What the student should do after this session.
-
-    A recommendation to Laravel, which owns the mission. Phase 5 never plans
-    across courses and never creates a mission.
-    """
+    """What the student should do after this session."""
 
     CONTINUE_MISSION = "continue_mission"
     REPEAT_TOPIC_LATER = "repeat_topic_later"
@@ -329,11 +225,7 @@ class NextAction(str, Enum):
 
 
 class TutorIntent(str, Enum):
-    """What a free-form question is asking for.
-
-    Classified deterministically from the question and the course index, never
-    by asking a model to decide whether it should stay on topic.
-    """
+    """What a free-form question is asking for."""
 
     ON_TOPIC = "on_topic"
     RELATED_COURSE_TOPIC = "related_course_topic"
@@ -344,12 +236,7 @@ class TutorIntent(str, Enum):
 
 
 class ReportCategory(str, Enum):
-    """Why a student flagged something.
-
-    Laravel owns the report. The service stores nothing and returns the trace
-    context needed to investigate, because a report about generated content is
-    useless without knowing which sources and which prompt produced it.
-    """
+    """Why a student flagged something."""
 
     INCORRECT_EXPLANATION = "incorrect_explanation"
     BAD_SOURCE = "bad_source"
@@ -360,13 +247,7 @@ class ReportCategory(str, Enum):
 
 
 class BlockedReason(str, Enum):
-    """Why a source-grounded lesson could not be built.
-
-    Mirrors the Phase 2 resolver's reason codes rather than inventing a second
-    vocabulary. Each maps to a different thing to tell the student, and
-    flattening them into "not enough information" loses the distinction the
-    product is built on.
-    """
+    """Why a source-grounded lesson could not be built."""
 
     NO_MATERIAL = "no_material"
     TOPIC_ABSENT = "topic_absent"
@@ -389,13 +270,7 @@ class RecoveryAction(str, Enum):
 
 
 class LessonCitation(BaseModel):
-    """A pointer to the evidence behind something the tutor said.
-
-    Built from a retrieval result rather than authored, so a citation cannot
-    name a page the retriever never returned. The excerpt is carried for
-    progressive disclosure: the UI shows a short label and reveals the quoted
-    text when asked, rather than cluttering every paragraph.
-    """
+    """A pointer to the evidence behind something the tutor said."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -422,38 +297,19 @@ class LessonCitation(BaseModel):
 
 
 class ExpectedElement(BaseModel):
-    """One idea an answer has to contain.
-
-    Elements rather than a model answer, because "returns rows matching in both
-    tables" and "keeps only the rows where the IDs line up" are the same answer
-    and a string comparison says they are not. `label` is what the student is
-    told is missing, so it is written as a phrase rather than a keyword.
-    """
+    """One idea an answer has to contain."""
 
     model_config = ConfigDict(frozen=True)
 
     label: str
     accepted_terms: list[str] = Field(default_factory=list)
-    # Negation words the element asserts. Every one must appear, because an
-    # answer that drops the "no" from "no matching row" has not paraphrased the
-    # claim, it has reversed it.
+    # Every one must appear: dropping "no" reverses the claim, not rephrases it.
     required_terms: list[str] = Field(default_factory=list)
     is_essential: bool = True
 
 
 class Distractor(BaseModel):
-    """A neighbouring concept a student might answer with instead.
-
-    Authored alongside the question from the same course material, so a
-    misconception is only ever reported when the sources support saying what
-    the student confused this with. Anything else would be a guess about
-    somebody's mind dressed up as a diagnosis.
-
-    `sibling_elements` carries the other concept's definition, because the
-    detection is comparative: an answer is evidence of confusion when it
-    matches the neighbour's definition better than the one being taught, not
-    when it happens to contain a keyword.
-    """
+    """A neighbouring concept a student might answer with instead."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -469,12 +325,7 @@ class Distractor(BaseModel):
 
 
 class Hint(BaseModel):
-    """One rung of the hint ladder.
-
-    Authored with the step, not generated on demand. A hint produced by a fresh
-    model call each time costs a request per rung and can contradict the last
-    one; authored rungs escalate predictably and are free.
-    """
+    """One rung of the hint ladder."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -484,19 +335,13 @@ class Hint(BaseModel):
 
 
 class Interaction(BaseModel):
-    """What the student is asked to do, and how the answer will be judged.
-
-    The rubric travels with the question. Evaluating an answer against a rubric
-    reconstructed later is how a tutor ends up marking a student wrong for the
-    answer it originally asked for.
-    """
+    """What the student is asked to do, and how the answer will be judged."""
 
     uuid: UUID = Field(default_factory=uuid4)
     interaction_type: InteractionType
     prompt: str
     options: list[str] = Field(default_factory=list)
-    # Mandatory for anything a diagram or colour carries. An interaction that
-    # cannot be answered from text alone excludes part of the cohort.
+    # Mandatory: an interaction needing a diagram excludes part of the cohort.
     text_alternative: str = ""
 
     expected_concept: str = ""
@@ -537,23 +382,15 @@ class LessonStep(BaseModel):
     interaction_type: InteractionType | None = None
 
     status: StepStatus = StepStatus.PENDING
-    # Steps this one may jump to, by type. The state machine picks between
-    # them; recording them on the plan keeps branching inspectable.
+    # Steps this one may jump to. Recorded so branching stays inspectable.
     branching_options: list[str] = Field(default_factory=list)
-    # True for steps inserted mid-session in response to an answer. They do not
-    # count against the original plan's time budget.
+    # Inserted mid-session; does not count against the original time budget.
     is_adaptive: bool = False
     metadata: dict[str, str] = Field(default_factory=dict)
 
 
 class LearningSessionPlan(BaseModel):
-    """The learning sequence for one mission activity.
-
-    One objective, not a module. `source_snapshot` and
-    `generated_from_course_map_version` pin the plan to the material and the
-    map it was built from, so a session that looks wrong six weeks later can be
-    explained rather than re-run under different inputs and declared fine.
-    """
+    """The learning sequence for one mission activity."""
 
     uuid: UUID = Field(default_factory=uuid4)
     session_uuid: UUID
@@ -562,10 +399,7 @@ class LearningSessionPlan(BaseModel):
 
     session_type: SessionType
     learning_objective: str
-    # True when the objective was derived rather than taken from the confirmed
-    # course map. A derived objective is a reasonable reading of the topic; the
-    # lecturer's stated outcome is the course's own words, and the student is
-    # entitled to know which one they are being held to.
+    # Derived, not the lecturer's stated outcome. The student may need to know.
     learning_objective_is_ai_inferred: bool = False
     estimated_minutes: int = 0
 
@@ -604,18 +438,11 @@ class LearningSessionPlan(BaseModel):
 
 
 class VisualSpec(BaseModel):
-    """A structured description of a diagram, with its text equivalent.
-
-    `text_alternative` is required rather than optional. A visual that only
-    works as a picture excludes anyone using a screen reader and anyone on a
-    connection that will not load it, and this product is built for both.
-    """
+    """A structured description of a diagram, with its text equivalent."""
 
     visual_type: VisualType
     title: str = ""
-    # Shape depends on visual_type: nodes and edges for a flow, rows and
-    # columns for a table. Kept loose because the frontend renders it and
-    # freezing every variant here would make adding one a contract change.
+    # Shape depends on visual_type. Loose, because the frontend renders it.
     specification: dict = Field(default_factory=dict)
     text_alternative: str
     caption: str = ""
@@ -624,11 +451,7 @@ class VisualSpec(BaseModel):
 
 
 class LessonStepContent(BaseModel):
-    """The words of one step.
-
-    Short by contract. `body` explains one concept; anything longer belongs in
-    a second step where the student can interact in between.
-    """
+    """The words of one step."""
 
     step_uuid: UUID
     step_type: StepType
@@ -645,8 +468,7 @@ class LessonStepContent(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     estimated_minutes: int = 0
 
-    # Shown verbatim to the student when sources disagree or were read badly.
-    # Never merged into `body`: a caveat inside prose is a caveat nobody reads.
+    # Shown verbatim. Never merged into body: a caveat inside prose is unread.
     caveat: str = ""
     conflict_citations: list[LessonCitation] = Field(default_factory=list)
     supplementary_note: str | None = None
@@ -664,12 +486,7 @@ class LessonStepContent(BaseModel):
 
 
 class MisconceptionObservation(BaseModel):
-    """One specific misunderstanding, observed once.
-
-    An event, not a label. "Confused LEFT JOIN with INNER JOIN in this answer"
-    is a useful thing to record; "is a careless student" is not, and nothing in
-    this product is entitled to say it.
-    """
+    """One specific misunderstanding, observed once."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -683,11 +500,7 @@ class MisconceptionObservation(BaseModel):
 
 
 class StudentAnswerEvaluation(BaseModel):
-    """What the tutor made of an answer.
-
-    `correct_parts` comes before `missing_parts` in every rendering of this,
-    because a student who is told first what they got right reads the rest.
-    """
+    """What the tutor made of an answer."""
 
     step_uuid: UUID
     interaction_uuid: UUID | None = None
@@ -705,8 +518,7 @@ class StudentAnswerEvaluation(BaseModel):
 
     attempt: int = 1
     hint_level: HintLevel = HintLevel.NONE
-    # "rubric" for the deterministic evaluator, or a model identifier. Recorded
-    # so a disputed judgement can be traced to what made it.
+    # "rubric" or a model id, so a disputed judgement traces to what made it.
     evaluator: str = "rubric"
     follow_up_prompt: str = ""
 
@@ -721,13 +533,7 @@ class StudentAnswerEvaluation(BaseModel):
 
 
 class SessionBranchDecision(BaseModel):
-    """What happens next, and why.
-
-    `recommendations` carries advisory codes such as
-    `prerequisite_check_recommended`. They are recommendations because changing
-    what a student is doing is Laravel's decision and the mission's, not a
-    lesson step's.
-    """
+    """What happens next, and why."""
 
     action: BranchAction
     next_state: SessionState
@@ -742,21 +548,12 @@ class SessionBranchDecision(BaseModel):
 
 
 class EvidenceEventProposal(BaseModel):
-    """One observation about learning, offered to Phase 8.
-
-    Deliberately carries no score and no mastery field. The whole value of
-    these events is that the thing consuming them can weigh a correct answer
-    after two hints differently from an independent one, and it can only do
-    that if this layer reports what happened instead of what it concluded.
-    """
+    """One observation about learning, offered to Phase 8."""
 
     uuid: UUID = Field(default_factory=uuid4)
 
     student_uuid: UUID
-    # Absent for work that belongs to no course. A review of a card the student
-    # wrote themselves is a real observation about a real study session and has
-    # no course behind it, the same way study planning spans every course a
-    # student takes rather than naming one.
+    # Absent for work belonging to no course, such as a student's own card.
     course_uuid: UUID | None = None
     topic_uuid: UUID | None = None
     session_uuid: UUID
@@ -774,33 +571,22 @@ class EvidenceEventProposal(BaseModel):
     independent: bool = False
     misconception_codes: list[str] = Field(default_factory=list)
 
-    # Reliability of the material the question was built from. A correct answer
-    # about badly-extracted text is weaker evidence than the same answer about
-    # clean text, and Phase 8 needs to know which it has.
+    # A correct answer about badly-extracted text is weaker evidence.
     source_quality: str = "high"
     occurred_at: datetime | None = None
-    # `provisional` marks evidence from supplementary content, which must never
-    # be counted as evidence about the course. Phase 7 adds `disputed` for a
-    # reported question and `invalid` for one confirmed broken.
+    # provisional = supplementary, disputed = reported, invalid = broken.
     validity: str = "valid"
     metadata: dict[str, str] = Field(default_factory=dict)
 
-    # --- Phase 7. Present on assessment evidence, absent elsewhere ---------------
-    #
-    # Added to this model rather than given one of their own: Phase 8 should
-    # consume a single stream, and a parallel AssessmentEvidenceEvent would mean
-    # two shapes to weigh, two validity rules and two places to forget one.
-    # `session_uuid` carries the attempt identifier for assessment events.
+    # --- Phase 7. Present on assessment evidence, absent elsewhere --------------
+    # One stream: a parallel event model would mean two validity rules to keep.
     quiz_uuid: UUID | None = None
     question_uuid: UUID | None = None
-    # A partial credit score. Kept alongside `correctness` rather than derived
-    # from it, because "two of three rubric criteria" is a different fact from
-    # "partially correct" and only one of them survives rounding.
+    # Kept alongside correctness: partial credit does not survive rounding.
     score: float | None = None
     max_score: float | None = None
     skill_type: str | None = None
-    # How much the quality gate trusted the question itself. An answer to a
-    # shaky question is shaky evidence however confidently it was marked.
+    # An answer to a shaky question is shaky evidence however cleanly marked.
     quality_confidence: str | None = None
 
 
@@ -808,12 +594,7 @@ class EvidenceEventProposal(BaseModel):
 
 
 class StepRecord(BaseModel):
-    """What happened on one step.
-
-    Enough to resume honestly: how many attempts, how much was given away,
-    what was observed. Raw answer text is not kept here - it goes to Laravel
-    with the evaluation and does not need a second home in the AI service.
-    """
+    """What happened on one step."""
 
     step_uuid: UUID
     status: StepStatus = StepStatus.PENDING
@@ -826,12 +607,7 @@ class StepRecord(BaseModel):
 
 
 class TutorTurn(BaseModel):
-    """One exchange in the session's conversation.
-
-    Session-scoped. A previous session's turns never enter this list, because a
-    question about last week's topic answered against this week's evidence is
-    how a tutor starts contradicting the course.
-    """
+    """One exchange in the session's conversation."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -842,12 +618,7 @@ class TutorTurn(BaseModel):
 
 
 class LearningSessionState(BaseModel):
-    """The session as Laravel holds it, sent back on every request.
-
-    The service keeps no copy. Everything needed to continue a lesson is in
-    here, which is what makes pause, resume, a closed browser and a provider
-    outage the same case: the state was never in the AI service to lose.
-    """
+    """The session as Laravel holds it, sent back on every request."""
 
     session_uuid: UUID
     student_uuid: UUID
@@ -865,8 +636,7 @@ class LearningSessionState(BaseModel):
 
     step_records: list[StepRecord] = Field(default_factory=list)
     turns: list[TutorTurn] = Field(default_factory=list)
-    # Rolled-up text for turns dropped from `turns`, so a long session keeps
-    # its thread without sending the whole transcript on every request.
+    # Rolled-up text for dropped turns, so a long session keeps its thread.
     conversation_summary: str = ""
 
     started_at: datetime | None = None
@@ -907,13 +677,7 @@ class LearningSessionState(BaseModel):
 
 
 class ConfirmedTopicContext(BaseModel):
-    """The confirmed course-map topic this session teaches.
-
-    Sent rather than looked up, for the same reason the planning snapshot is
-    sent: the confirmed map is Laravel's, and a lesson generated from the AI
-    service's own idea of the topic would quietly ignore every edit the student
-    made.
-    """
+    """The confirmed course-map topic this session teaches."""
 
     topic_uuid: UUID | None = None
     title: str
@@ -927,19 +691,12 @@ class ConfirmedTopicContext(BaseModel):
 
     prerequisite_topic_titles: list[str] = Field(default_factory=list)
     blocks_topic_titles: list[str] = Field(default_factory=list)
-    # Free-text references to past papers this topic appeared in, e.g.
-    # "2025 past paper, question 3". Used by "why it matters", which may report
-    # that a topic has come up before and may never predict that it will again.
+    # May report that a topic has come up before, never predict that it will.
     past_question_refs: list[str] = Field(default_factory=list)
 
 
 class MissionActivityContext(BaseModel):
-    """The Phase 4 activity this session is fulfilling.
-
-    `estimated_minutes` is a budget, not a suggestion. A twenty-minute slot
-    that receives an hour of lesson is a plan the student cannot complete, and
-    they blame the plan.
-    """
+    """The Phase 4 activity this session is fulfilling."""
 
     mission_uuid: UUID | None = None
     mission_activity_uuid: UUID | None = None
@@ -971,13 +728,7 @@ class SessionStartRequest(BaseModel):
 
 
 class InsufficientEvidenceOutcome(BaseModel):
-    """Why a source-grounded lesson could not be built, and what to do.
-
-    A successful response. The alternative - generating the lesson anyway from
-    a model's general knowledge of the subject - is the failure every phase
-    before this one was built to prevent, and it would land here, in the place
-    the student is least equipped to notice.
-    """
+    """Why a source-grounded lesson could not be built, and what to do."""
 
     reason: BlockedReason
     support_status: str = ""
@@ -990,11 +741,7 @@ class InsufficientEvidenceOutcome(BaseModel):
 
 
 class GenerationTrace(BaseModel):
-    """What produced a piece of output.
-
-    Debugging a tutor from raw logs alone means asking a student to reproduce
-    something they will not reproduce. These fields travel with the output.
-    """
+    """What produced a piece of output."""
 
     session_uuid: UUID
     course_uuid: UUID
@@ -1039,12 +786,7 @@ class StepResult(BaseModel):
 
 
 class ResponseResult(BaseModel):
-    """What came of a student's answer.
-
-    Evaluation, what happens next, the next thing to show, and the evidence the
-    exchange produced - in one response, because they are one decision and
-    splitting them invites the caller to apply half of it.
-    """
+    """What came of a student's answer."""
 
     session_state: LearningSessionState
     evaluation: StudentAnswerEvaluation
@@ -1057,13 +799,7 @@ class ResponseResult(BaseModel):
 
 
 class TutorResponse(BaseModel):
-    """An answer to a free-form question inside a lesson.
-
-    `course_uuid` and `topic_uuid` are echoed so the caller can assert they did
-    not move. A question must never be able to change what course the student
-    is in, and stating the context in the reply makes that checkable rather
-    than assumed.
-    """
+    """An answer to a free-form question inside a lesson."""
 
     session_uuid: UUID
     course_uuid: UUID
@@ -1110,12 +846,7 @@ class QuickActionResult(BaseModel):
 
 
 class SessionCompletion(BaseModel):
-    """How a session ended.
-
-    Carries no score. "What improved" and "what is still uncertain" are
-    observations the student can check against their own experience; a
-    percentage after twenty minutes is a number they cannot.
-    """
+    """How a session ended."""
 
     session_uuid: UUID
     objective: str = ""
@@ -1144,12 +875,7 @@ class SessionCompletion(BaseModel):
 
 
 class IssueReport(BaseModel):
-    """A student's complaint, with the context needed to investigate it.
-
-    Laravel owns the report record. What the service adds is the trace: which
-    sources, which prompt version, which model. Without those a report about a
-    wrong explanation is a sentence nobody can act on.
-    """
+    """A student's complaint, with the context needed to investigate it."""
 
     session_uuid: UUID
     step_uuid: UUID | None = None

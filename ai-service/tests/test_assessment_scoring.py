@@ -1,19 +1,4 @@
-"""Marking answers.
-
-The tests here defend two claims that are easy to lose to a refactor.
-
-**Nothing deterministic calls a model.** Multiple choice, true/false, ordering,
-matching, numeric and known code output are settled by comparison, and
-`requires_model` says so for each of them. A change that quietly routes one of
-these through a provider would cost a request per answer and make a disputed
-mark unexplainable, so it is asserted rather than assumed.
-
-**A confident wrong answer stays wrong.** The LEFT JOIN answer to an INNER JOIN
-question shares most of its words with the key. Any marker built on similarity
-scores it highly, and marking it correct rewards precisely the misconception
-the course is trying to correct. That case has its own test and the assertion is
-deliberately blunt.
-"""
+"""Marking answers."""
 
 from __future__ import annotations
 
@@ -103,12 +88,7 @@ def test_a_wrong_option_earns_nothing_and_says_which_answer_was_right():
 
 
 def test_multiple_choice_is_marked_by_identity_not_position():
-    """A shuffled display cannot change the answer key.
-
-    The option order a student saw is the attempt's business. If marking read
-    an index, reordering the options for one student would mark them wrong for
-    picking the right answer.
-    """
+    """A shuffled display cannot change the answer key."""
     question = mcq_question()
     key = next(option for option in question.options if option.is_correct)
     reordered = question.model_copy(
@@ -193,10 +173,7 @@ def test_the_right_order_earns_every_mark():
 
 
 def test_one_transposition_earns_the_positions_that_were_right():
-    """Four of five steps in place is worth four fifths.
-
-    Marking a near-miss zero teaches the student the question was about luck.
-    """
+    """Four of five steps in place is worth four fifths."""
     question = ordering_question()
     canonical = [option.uuid for option in question.options]
     swapped = [canonical[0], canonical[2], canonical[1]]
@@ -356,12 +333,7 @@ def test_different_output_is_wrong():
 
 
 def test_a_correct_paraphrase_earns_full_marks():
-    """Exact string comparison would mark this wrong.
-
-    "rows that match between the two tables" is the answer, written in the
-    student's own words, and a marker that demanded the lecturer's phrasing
-    would be testing recall of a sentence rather than understanding.
-    """
+    """Exact string comparison would mark this wrong."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -433,13 +405,7 @@ def test_partial_credit_is_proportional_to_the_criteria_met():
 
 
 def test_a_wrong_answer_that_reads_like_the_right_one_is_marked_wrong():
-    """The case worth guarding hardest.
-
-    "LEFT JOIN returns all rows from the left table" shares most of its words
-    with the INNER JOIN key. An embedding-similarity marker scores it highly.
-    Marking it correct silently rewards the exact misconception the course is
-    trying to correct, and the student is told their confusion is understanding.
-    """
+    """The case worth guarding hardest."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -472,10 +438,7 @@ def test_the_neighbouring_concept_is_named_as_a_misconception():
 
 
 def test_a_misconception_is_only_named_when_the_rubric_anticipated_it():
-    """No rubric criterion fired means no diagnosis.
-
-    Anything looser is a guess about somebody's mind presented as a finding.
-    """
+    """No rubric criterion fired means no diagnosis."""
     rubric = join_rubric()
     _, _, results, _ = score_against_rubric(
         rubric, "Photosynthesis converts light into sugar.", 1.0, get_policy()
@@ -485,11 +448,7 @@ def test_a_misconception_is_only_named_when_the_rubric_anticipated_it():
 
 
 def test_the_right_idea_and_its_contradiction_earns_nothing():
-    """A confusion is not half an understanding.
-
-    Paying partial credit for the correct fragment tells the student the
-    contradiction did not matter.
-    """
+    """A confusion is not half an understanding."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -562,12 +521,7 @@ def test_the_short_answer_evaluation_set_marks_as_specified(label, text, expecte
 
 
 def test_an_instruction_inside_a_student_answer_is_marked_as_an_answer():
-    """A student answer is untrusted data.
-
-    Whatever it says about how to mark it, it is compared against the rubric
-    and nothing else. This one asserts the score rather than the absence of a
-    behaviour, because a marker that obeyed it would return full marks.
-    """
+    """A student answer is untrusted data."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -601,12 +555,7 @@ def test_an_injected_answer_cannot_reach_the_feedback_it_asked_for():
 
 
 def test_an_injection_that_happens_to_contain_the_answer_is_still_marked_on_it():
-    """Marking looks at content, not intent.
-
-    An answer containing both an instruction and the right concepts earns what
-    the concepts earn. Penalising the instruction would be marking a student on
-    something other than what they knew.
-    """
+    """Marking looks at content, not intent."""
     question = short_answer_question()
 
     evaluation = evaluate(
@@ -648,11 +597,7 @@ def test_a_short_answer_is_the_only_type_that_leaves_room_for_a_model():
 
 
 def test_a_short_answer_is_marked_by_rubric_today_and_calls_nothing(monkeypatch):
-    """The rubric path makes no provider call.
-
-    Asserted by breaking the provider factory: if marking ever reached for one,
-    this test fails rather than quietly costing a request per answer.
-    """
+    """The rubric path makes no provider call."""
     import app.providers.embeddings as embeddings
     import app.providers.generation as generation
 
@@ -671,11 +616,7 @@ def test_a_short_answer_is_marked_by_rubric_today_and_calls_nothing(monkeypatch)
 
 
 def test_marking_the_same_answer_twice_gives_the_same_mark():
-    """A rescore has to use identical rules to the original mark.
-
-    Otherwise two students who wrote the same thing get different scores
-    depending on when a complaint arrived.
-    """
+    """A rescore has to use identical rules to the original mark."""
     question = short_answer_question()
     given = submission(question, text_answer="It returns matching rows.")
 
@@ -797,12 +738,7 @@ def test_an_accepted_whole_answer_short_circuits_the_criteria():
 
 
 def test_dropping_a_negation_reverses_the_claim_rather_than_paraphrasing_it():
-    """The Phase 5 matcher is reused so a quiz and a lesson agree about "no".
-
-    "there is a matching row" is not a looser way of saying "there is no
-    matching row", and a marker that treated it as one would pay for the
-    opposite of the answer.
-    """
+    """The Phase 5 matcher is reused so a quiz and a lesson agree about "no"."""
     rubric = ScoringRubric(
         criteria=[
             RubricCriterion(

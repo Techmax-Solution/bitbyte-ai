@@ -1,30 +1,4 @@
-"""Authoring the questions.
-
-Turning a source passage into something the student has to answer, together
-with everything needed to mark the answer fairly: what counts as right, what a
-near miss looks like, and four rungs of help.
-
-All of it is authored at once, from the same evidence, and travels with the
-question. That matters for three separate reasons.
-
-**Fairness.** An answer marked against a rubric reconstructed afterwards is an
-answer marked against a question nobody asked.
-
-**Cost.** A hint produced by a fresh model call costs a request per rung, and
-the rungs can contradict each other. Authored rungs escalate predictably and
-cost nothing.
-
-**Honesty.** The hints quote the lecturer's own sentence, progressively. The
-last rung is the source's definition with its citation, so even the full
-reveal is the course's answer rather than the model's.
-
-Misconception distractors are authored comparatively. For each neighbouring
-concept the same material defines, the sibling's definition is stored beside
-this one, and detection later asks which definition the student's answer fits
-better. A keyword rule would call any mention of "matching rows" a confusion
-with INNER JOIN; the comparison only fires when the answer genuinely describes
-the other thing.
-"""
+"""Authoring the questions."""
 
 from __future__ import annotations
 
@@ -55,17 +29,14 @@ from app.tutor.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# Sibling concepts considered for misconception detection. More than a handful
-# and the comparison starts finding "confusions" with every term on the slide.
+# More than a handful finds "confusions" with every term on the slide.
 MAX_SIBLINGS = 3
 
-# A sibling has to be defined somewhere in the retrieved material, with enough
-# words to be a definition rather than a passing mention.
+# Defined somewhere, with enough words to be more than a passing mention.
 MIN_SIBLING_WORDS = 8
 
 
-# How each interactive step phrases its question. `{topic}` is the confirmed
-# topic title, never a heading read out of a document.
+# {topic} is the confirmed title, never a heading read out of a document.
 _PROMPTS: dict[StepType, str] = {
     StepType.ACTIVATE: (
         "Before we start on {topic}: in your own words, what do you already "
@@ -109,12 +80,7 @@ def _elements(parts: list[ConceptPart]) -> list[ExpectedElement]:
 def topic_parts(
     evidence: TopicEvidence, topic_title: str
 ) -> tuple[list[ConceptPart], str, SearchResult | None]:
-    """The definition of the topic, as the sources state it.
-
-    Returns the parts, the sentence they came from, and the result that
-    sentence was found in, so every hint and every citation points at a real
-    page rather than at a paraphrase of one.
-    """
+    """The definition of the topic, as the sources state it."""
     for result in evidence.supporting:
         sentence = defining_sentence(result.text, topic_title)
         parts = concept_parts(sentence, exclude=topic_title)
@@ -126,13 +92,7 @@ def topic_parts(
 def _sibling_candidates(
     topic: ConfirmedTopicContext, evidence: TopicEvidence
 ) -> list[str]:
-    """Concepts the student might answer with instead of this one.
-
-    Drawn from the confirmed course map - concepts, prerequisites and what this
-    topic leads to - rather than from arbitrary phrases in the document. The
-    map is the student's own confirmed structure, so a "confusion" named from
-    it is a confusion between two things they are actually studying.
-    """
+    """Concepts the student might answer with instead of this one."""
     topic_keys = stems(topic.title)
     seen: set[str] = set()
     candidates: list[str] = []
@@ -151,8 +111,7 @@ def _sibling_candidates(
         seen.add(key)
         candidates.append(cleaned)
 
-    # Only siblings the retrieved material actually defines can be compared
-    # against; the rest would be a comparison with nothing.
+    # The rest would be a comparison with nothing.
     supported = []
     for name in candidates:
         for result in evidence.supporting:
@@ -169,17 +128,7 @@ def build_distractors(
     own_parts: list[ConceptPart],
     own_definition: str = "",
 ) -> list[Distractor]:
-    """The neighbouring definitions an answer might match instead.
-
-    Each carries the sibling's definition, used for detection, and the
-    *topic's* definition, used for repair. The direction matters: a student who
-    has just described INNER JOIN when asked about LEFT JOIN needs to be told
-    what LEFT JOIN does, not to have INNER JOIN explained back to them. Both
-    sentences come from the uploaded material.
-
-    Nothing here invents a psychological label. The code says which two course
-    concepts were swapped, and that is all it claims.
-    """
+    """The neighbouring definitions an answer might match instead."""
     distractors: list[Distractor] = []
     topic_key = slug(topic.title)
 
@@ -192,8 +141,7 @@ def build_distractors(
 
             distinctive = distinctive_keys(parts, own_parts)
             if not distinctive:
-                # Two definitions sharing every word cannot be told apart, so
-                # claiming the student confused them would be unfounded.
+                # Claiming the student confused them would be unfounded.
                 continue
 
             distractors.append(
@@ -224,13 +172,7 @@ def build_hints(
     citation: LessonCitation | None,
     topic_title: str,
 ) -> list[Hint]:
-    """Four rungs of help, each giving away a little more.
-
-    The escalation is what keeps this a tutor rather than an answer key. Rung
-    one points at the page; rung two names the idea that is missing; rung three
-    shows the first half of the lecturer's sentence; rung four shows all of it.
-    A student who needs rung four gets it, and the record says they needed it.
-    """
+    """Four rungs of help, each giving away a little more."""
     where = citation.locator if citation else "your course material"
     missing = parts[0].label if parts else topic_title
     words = definition.split()
@@ -277,13 +219,7 @@ def build_interaction(
     topic: ConfirmedTopicContext,
     evidence: TopicEvidence,
 ) -> Interaction | None:
-    """One question, with its rubric, hints and distractors.
-
-    Returns None when the material does not define the topic well enough to
-    mark an answer against. A question whose answer cannot be judged is worse
-    than no question: the student writes something thoughtful and is told
-    nothing useful about it.
-    """
+    """One question, with its rubric, hints and distractors."""
     parts, definition, result = topic_parts(evidence, topic.title)
     if not parts:
         logger.info(
@@ -303,8 +239,7 @@ def build_interaction(
         topic=topic.title, prior=prior
     )
 
-    # An activation question is about what came before, so it is not marked
-    # against this topic's definition. Anything the student offers is useful.
+    # About what came before, so anything the student offers is useful.
     activation = step_type is StepType.ACTIVATE
     elements = [] if activation else _elements(parts)
 

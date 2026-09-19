@@ -1,26 +1,4 @@
-"""Structured visuals.
-
-A specification for a diagram, never a picture, and never a picture on its own.
-
-Two rules decide everything in this module.
-
-**The text alternative is the deliverable, not the fallback.** Anyone using a
-screen reader, anyone on a connection that will not load an image, and anyone
-reading on a phone in bright sunlight needs the same information. Writing the
-words first and the diagram second is the only way to be sure the words carry
-it, so `text_alternative` is a required field and every builder here fills it
-from the same content the specification is built from.
-
-**A visual has to show a mechanism.** A diagram that restates the heading in a
-box is decoration: it costs bandwidth, adds a thing to look at, and teaches
-nothing. So the shape is chosen from what the material actually contains - two
-concepts that differ become a comparison, an ordered process becomes a flow,
-and a definition with parts becomes a relationship. Where the source supports
-none of those, no visual is returned, which is the honest outcome.
-
-Rendering belongs to the frontend, which knows the viewport. The specification
-stays loose for that reason.
-"""
+"""Structured visuals."""
 
 from __future__ import annotations
 
@@ -53,12 +31,7 @@ def _comparison(
     siblings: list[tuple[str, str, LessonCitation | None]],
     citations: list[LessonCitation],
 ) -> VisualSpec:
-    """Two or more concepts side by side.
-
-    The most useful visual this product can build, because the commonest
-    confusion in course material is between two things that look alike. Putting
-    both definitions in one table is exactly the contrast a student needs.
-    """
+    """Two or more concepts side by side."""
     rows = [{"concept": topic_title, "description": own_sentence}]
     rows.extend(
         {"concept": name, "description": sentence} for name, sentence, _ in siblings
@@ -128,12 +101,7 @@ def build_visual(
     parts: list[ConceptPart],
     sibling_names: list[str] | None = None,
 ) -> VisualSpec | None:
-    """The most useful visual this material can support, or none.
-
-    Returning None is a normal outcome. A diagram that exists because a diagram
-    was requested, rather than because the material has a shape worth drawing,
-    is the decorative visual this module refuses to produce.
-    """
+    """The most useful visual this material can support, or none."""
     if not evidence.supporting:
         return None
 
