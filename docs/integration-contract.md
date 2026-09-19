@@ -902,6 +902,108 @@ well-written passages support no questions at all - the run reports
 `no_valid_questions` rather than inventing one. Mock-exam composition and
 exam-readiness scoring are not in this phase.
 
+## Mastery and adaptation (Phase 8)
+
+The AI service turns valid learning evidence into an explainable estimate of what
+a student understands, and tells Phase 4 what that suggests. Full detail is in
+[phase-8-mastery.md](phase-8-mastery.md); the parts that change how Laravel is
+built are here.
+
+The rule the whole phase turns on:
+
+> **Mastery is earned through evidence.**
+
+Uploading material, reading a page, spending time, clicking Continue, generating
+flashcards, one easy card - none of these move an estimate. Passive activity is
+dropped before the calculation sees it, not scored zero.
+
+### Endpoints
+
+```
+POST /api/v1/mastery/topics/recalculate   what the evidence says about a topic
+POST /api/v1/mastery/topics/explain       why it says that
+POST /api/v1/mastery/courses/summary      how a course stands
+POST /api/v1/mastery/signals              what to consider doing next
+POST /api/v1/mastery/rebuild              recompute from evidence history
+GET  /api/v1/mastery/policy               the rules and versions in force
+```
+
+### Send every event for the topic, not just the new ones
+
+This is the one contract detail most likely to be got wrong, because sending only
+the new events looks obviously more efficient.
+
+Recency weighting means yesterday's evidence is worth something different today,
+so folding one new answer into an existing score without revisiting the rest
+produces a different answer from a rebuild. A student's estimate would then
+depend on how their queue happened to drain.
+
+Deduplication is by the event's own uuid, so re-sending the full history is safe
+and is what the endpoint expects.
+
+### Store the previous snapshot and send it back
+
+`context.previous_snapshot` is what makes change detection and hysteresis work.
+Without it every recalculation looks like a first estimate, no `change` event is
+produced, and states will flicker at thresholds.
+
+### "Not enough evidence" is never 0%
+
+A topic nobody has assessed has not been failed. `display_score` is `null` in
+that state - render the state, not a zero.
+
+Equally: a student answering badly is **Emerging**, not "not enough evidence".
+Low is a finding. Do not collapse the two.
+
+### The percentage is already clamped - show it as given
+
+`display_score` is held inside the band belonging to the state, so the number and
+the words agree. Do not recompute a percentage from `internal_score`; that is the
+raw value kept for auditing and will sometimes sit outside the state's band for
+good reasons.
+
+Always show it with the state and the confidence:
+
+    Developing   66%   medium confidence
+
+### Phase 8 never plans
+
+It returns `signals` - recommendations about *kinds* of work, each with an
+urgency. Phase 4 owns the student's time and decides what actually happens.
+`replan_recommended` is a hint that something material changed, not an
+instruction.
+
+One flashcard rated Easy must not trigger a replan, and does not.
+
+### Changes are reported only when they matter
+
+`change` is `null` most of the time, and that is correct. It appears when the
+state moved, the confidence band moved, a misconception changed status, or the
+score moved materially. A drift from 0.6701 to 0.6703 is not news.
+
+### Misconceptions are about answers, never about students
+
+Statuses are `observed`, `repeated`, `repairing`, `resolved`, `uncertain`. Every
+one must be able to reach `resolved`, and the UI should never present them as a
+permanent label on a person.
+
+### What to persist
+
+- The topic mastery snapshot, returned whole - send it back as
+  `previous_snapshot` next time
+- Mastery change events, for history and for explaining movement later
+- Adaptation signals, if Phase 4 consumes them asynchronously
+
+Evidence events themselves remain the record they always were. Phase 8 reads
+them; it stores nothing.
+
+### Known limitation
+
+Mock exam evidence is not consumed yet and exam readiness is not computed here -
+both are Phase 9. Topic merges and splits need deliberate evidence migration: a
+rename is free because mastery is keyed by topic uuid, but a split must not copy
+a parent's mastery into both children.
+
 ## Open questions for the backend team
 
 1. **Callback or polling for MVP?** Callback is fewer round trips; polling is

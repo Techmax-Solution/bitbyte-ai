@@ -1,6 +1,6 @@
-# Lumina AI Service
+# BitByte AI Service
 
-The AI intelligence layer for the Lumina university learning platform. The
+The AI intelligence layer for the BitByte university learning platform. The
 Laravel backend and the frontend live in separate repositories owned by other
 engineers; this repo is the Python AI service only.
 
@@ -22,8 +22,9 @@ Two consequences worth internalising before writing code here:
 See [docs/integration-contract.md](docs/integration-contract.md) for the
 boundary definition, [docs/phase-5-tutor.md](docs/phase-5-tutor.md),
 [docs/phase-6-flashcards.md](docs/phase-6-flashcards.md) and
-[docs/phase-7-assessments.md](docs/phase-7-assessments.md) for the tutor,
-flashcard and assessment contracts in detail,
+[docs/phase-7-assessments.md](docs/phase-7-assessments.md) and
+[docs/phase-8-mastery.md](docs/phase-8-mastery.md) for the tutor, flashcard,
+assessment and mastery contracts in detail,
 [docs/execution-plan.md](docs/execution-plan.md) for
 the 6-week plan, and [docs/week-0-explained.md](docs/week-0-explained.md) for a
 plain-language account of what exists so far.
@@ -73,7 +74,7 @@ ai-service/app/
   tutor/                guided lessons, scaffolded help      (Phase 5)
   flashcards/           card generation and scheduling       (Phase 6)
   assessments/          question generation and quality gates(Phase 7)
-  mastery/              evidence events, mastery estimation  (Phase 8)
+  mastery/              evidence weighting, mastery estimate (Phase 8)
   revision/             mock exams, readiness                (Phase 9)
   providers/            model/embedding abstraction
   evaluation/           offline quality harness
@@ -123,6 +124,13 @@ mastery evidence updates -> next activity changes.
   quiz answer is the strongest observation this product makes, and it is only
   emitted once the question has passed eleven quality checks; a question found
   broken later has its evidence re-marked rather than deleted.
+- Mastery is earned through evidence. Uploading material, reading a page,
+  spending time and clicking Continue are how learning happens and are not
+  evidence that it did — passive activity is dropped before the calculation
+  sees it, never scored zero.
+- A topic nobody has been assessed on shows "Not enough evidence", never 0%.
+  A student answering badly is Emerging; the two are different findings and
+  collapsing them hides the clearest signal that somebody needs help.
 - A wrong answer that reads like the right one is marked wrong. Marking is
   deterministic or rubric-based, never embedding similarity, because similarity
   rewards the exact misconception the course is trying to correct.

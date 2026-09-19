@@ -8,6 +8,7 @@ from app.api.v1 import (
     course_map,
     flashcards,
     jobs,
+    mastery,
     planning,
     retrieval,
     tutor,
@@ -18,9 +19,9 @@ from app.core.database import session_scope
 settings = get_settings()
 
 app = FastAPI(
-    title="Lumina AI Service",
+    title="BitByte AI Service",
     version="0.1.0",
-    description="Intelligence layer for the Lumina learning platform.",
+    description="Intelligence layer for the BitByte learning platform.",
 )
 
 app.include_router(jobs.router, prefix=settings.api_v1_prefix)
@@ -30,6 +31,7 @@ app.include_router(planning.router, prefix=settings.api_v1_prefix)
 app.include_router(tutor.router, prefix=settings.api_v1_prefix)
 app.include_router(flashcards.router, prefix=settings.api_v1_prefix)
 app.include_router(assessments.router, prefix=settings.api_v1_prefix)
+app.include_router(mastery.router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health", tags=["ops"])
