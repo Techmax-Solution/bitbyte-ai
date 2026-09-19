@@ -1,7 +1,4 @@
-"""Generate the DOCX fixtures the extraction tests run against.
-
-Real documents rather than mocks. Run: python -m tests.fixtures.make_docx
-"""
+"""Generate the DOCX fixtures the extraction tests run against."""
 
 from __future__ import annotations
 
@@ -13,11 +10,7 @@ FIXTURES = Path(__file__).parent / "docx"
 
 
 def make_lecture_notes() -> None:
-    """Notes with a real heading hierarchy, a list and an interleaved table.
-
-    The table sits between two headed sections deliberately: reading paragraphs
-    and tables as separate collections would move it out of its section.
-    """
+    """Notes with a real heading hierarchy, a list and an interleaved table."""
     document = Document()
     document.add_heading("Database Systems: Joins", level=1)
     document.add_paragraph(
@@ -97,12 +90,7 @@ def make_empty_section() -> None:
 
 
 def make_parent_headings() -> None:
-    """A heading whose content lives entirely in its subheadings.
-
-    Standard academic structure: METHODOLOGY goes straight to its subsections.
-    That is not missing content and must not be reported as a gap. The trailing
-    heading with nothing under it anywhere is a real gap and must be.
-    """
+    """A heading whose content lives entirely in its subheadings."""
     document = Document()
     document.add_heading("METHODOLOGY", level=1)
     document.add_heading("Data Collection", level=2)

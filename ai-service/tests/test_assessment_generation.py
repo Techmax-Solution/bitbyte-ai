@@ -1,11 +1,4 @@
-"""Question generation and quality-gate acceptance tests.
-
-The specification's mandatory cases for building questions, in its order.
-
-Nearly all of them are one question asked in different ways: can a student be
-marked against something their materials do not say? Every test here exists
-because there is a plausible implementation that answers yes.
-"""
+"""Question generation and quality-gate acceptance tests."""
 
 from __future__ import annotations
 
@@ -359,11 +352,7 @@ def test_a_vague_prompt_is_rejected() -> None:
 
 
 def test_a_citation_pointing_at_the_wrong_page_is_rejected() -> None:
-    """A real reference to the wrong place is worse than none.
-
-    The student who checks page 6 finds nothing and concludes the question is
-    broken - and they are right to.
-    """
+    """A real reference to the wrong place is worse than none."""
     answer_page = result(INNER_JOIN, page=9)
     other_page = result(
         "Transactions are covered later in the module and are unrelated here.",

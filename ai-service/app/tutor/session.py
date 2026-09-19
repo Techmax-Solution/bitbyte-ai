@@ -1,31 +1,4 @@
-"""Session orchestration.
-
-Start, advance, answer, pause, resume, close.
-
-The design decision underneath all of it: **the service holds no session
-state**. `LearningSessionState` arrives in every request and goes back with
-every response, exactly as the planning snapshot does in Phase 4, and for the
-same reason - two copies of a student's progress drift, and the copy that
-drifts is always the one nobody is watching.
-
-That one choice answers most of the hard requirements for free rather than
-through careful handling:
-
-- **Pause and resume** are not features. Laravel stores the state; sending it
-  back is resuming.
-- **A closed browser** loses nothing, because nothing was held here to lose.
-- **A provider outage** cannot erase progress for the same reason. The failure
-  is reported as retryable and the state comes back untouched.
-- **Completed steps stay completed.** They arrive marked COMPLETED and the step
-  generator refuses to rewrite them, so a refresh cannot change what a student
-  was shown or invalidate the evidence recorded against it.
-- **Laravel stays the system of record.** Nothing here decides that a session
-  is finished or that an activity is done; it returns a completion *result* and
-  Laravel writes the truth.
-
-What this module does own is the pedagogy: which step is next, what a wrong
-answer earns, when repair fires, and what evidence an exchange produced.
-"""
+"""Session orchestration."""
 
 from __future__ import annotations
 
@@ -98,13 +71,7 @@ def _trace(
     topic: ConfirmedTopicContext | None = None,
     evidence: TopicEvidence | None = None,
 ) -> GenerationTrace:
-    """Everything needed to explain a generation after the fact.
-
-    Reads from either a start request or a session state, because the same
-    trace has to be produced before the session exists and after it does. The
-    mission activity lives in different places on the two: on the request it is
-    inside the Phase 4 activity, on the state it has been lifted to the top.
-    """
+    """Everything needed to explain a generation after the fact."""
     activity = getattr(request_or_state, "activity", None)
     return GenerationTrace(
         session_uuid=request_or_state.session_uuid,
@@ -122,23 +89,13 @@ def _trace(
 
 
 def _recent_turns(state: LearningSessionState, policy: PedagogyPolicy) -> list[str]:
-    """The last few exchanges, and only those.
-
-    Sending the whole transcript costs money linearly in session length and
-    buys nothing: the lesson state is structured and small, and the useful
-    conversational context is the last handful of turns.
-    """
+    """The last few exchanges, and only those."""
     limit = policy.memory.recent_turns
     return [f"{turn.role}: {turn.text}" for turn in state.turns[-limit:]]
 
 
 def _summarise_turns(state: LearningSessionState, policy: PedagogyPolicy) -> None:
-    """Roll older turns into a sentence and drop them.
-
-    Keeps a long session's thread without carrying a transcript that grows
-    without bound. The summary describes what was discussed, never what the
-    student is like.
-    """
+    """Roll older turns into a sentence and drop them."""
     memory = policy.memory
     if len(state.turns) <= memory.summary_after_turns:
         return
@@ -164,13 +121,7 @@ def start_session(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> SessionStartResult:
-    """Open a lesson, or explain honestly why one cannot be taught.
-
-    The evidence gate runs before anything else. A session that cannot be
-    grounded returns BLOCKED_INSUFFICIENT_EVIDENCE with the reason and the
-    recovery actions - a successful response describing a real state of the
-    course, not an error.
-    """
+    """Open a lesson, or explain honestly why one cannot be taught."""
     active = policy or get_policy()
     topic = request.topic
 
@@ -259,11 +210,7 @@ def start_session_from_db(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> SessionStartResult:
-    """Retrieve the evidence and start, in one call.
-
-    Kept separate from `start_session` so the pedagogy can be exercised against
-    known evidence without a database, which is how most of it is tested.
-    """
+    """Retrieve the evidence and start, in one call."""
     evidence = gather_topic_evidence(session, request.course_uuid, request.topic)
     return start_session(request, evidence, provider=provider, policy=policy)
 
@@ -279,10 +226,7 @@ def current_step_content(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> StepResult:
-    """Generate the step the session is currently on.
-
-    Refuses to regenerate a completed step, which is what makes a refresh safe.
-    """
+    """Generate the step the session is currently on."""
     active = policy or get_policy()
     trace = _trace(state, topic, evidence)
 
@@ -330,13 +274,7 @@ def advance_passive_step(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> StepResult:
-    """Mark a read-only step done and move to the next one.
-
-    Emits a view event with strength NONE. Pressing Continue is a completely
-    normal thing to do and tells you nothing about whether anything was
-    understood, so it produces a record of the session and no evidence about
-    the student.
-    """
+    """Mark a read-only step done and move to the next one."""
     active = policy or get_policy()
     step = _active_step(state)
     trace = _trace(state, topic, evidence)
@@ -377,12 +315,7 @@ def submit_response(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> ResponseResult:
-    """Judge an answer, decide what happens next, and record what it showed.
-
-    One call rather than three, because it is one decision. Splitting the
-    evaluation from the branch invites a caller to apply half of it, and the
-    half usually dropped is the hint.
-    """
+    """Judge an answer, decide what happens next, and record what it showed."""
     active = policy or get_policy()
     trace = _trace(state, topic, evidence)
     step = _active_step(state)
@@ -448,9 +381,8 @@ def submit_response(
     if misconception_event is not None:
         produced.append(misconception_event)
 
-    # An unmarked step - activation, where any answer is useful - produces no
-    # correctness observation. Recording one would let "tell me what you
-    # already know" count towards how well the session went.
+    # Activation produces no correctness observation: "tell me what you already
+    # know" must not count towards how well the session went.
     if evaluation.evaluator != "unmarked":
         record.last_correctness = evaluation.correctness_state
     hint: Hint | None = None
@@ -529,12 +461,7 @@ def _repair_step(
     provider,
     policy: PedagogyPolicy,
 ) -> LessonStepContent | None:
-    """A repair step inserted in response to a repeated misconception.
-
-    Marked adaptive so it does not count against the original time budget: the
-    plan was fitted to the student's slot, and a repair the session decided it
-    needed is not a planning error.
-    """
+    """A repair step inserted in response to a repeated misconception."""
     if state.plan is None or not evaluation.misconceptions:
         return None
 
@@ -578,11 +505,7 @@ def answer_question(
     objective: str = "",
     policy: PedagogyPolicy | None = None,
 ) -> TutorResponse:
-    """Answer a free-form question without leaving the lesson.
-
-    Retrieval is scoped to the session's course in SQL, so a question cannot
-    reach another course's material however it is phrased.
-    """
+    """Answer a free-form question without leaving the lesson."""
     active = policy or get_policy()
     evidence = gather_question_evidence(session, state.course_uuid, question)
 
@@ -639,13 +562,7 @@ def pause_session(state: LearningSessionState) -> LearningSessionState:
 
 
 def exit_session(state: LearningSessionState) -> LearningSessionState:
-    """The student left mid-lesson.
-
-    Distinct from a pause because the product may treat them differently, and
-    identical in what it preserves: completed steps stay completed and the
-    evidence they produced stays valid. Nothing meaningful a student did is
-    thrown away because they ran out of time.
-    """
+    """The student left mid-lesson."""
     state.state = transition(state.state, SessionState.EXITED_PARTIAL)
     state.updated_at = datetime.now(UTC)
     return state
@@ -659,13 +576,7 @@ def resume_session(
     provider=None,
     policy: PedagogyPolicy | None = None,
 ) -> StepResult:
-    """Pick up exactly where the student stopped.
-
-    The step they were on is regenerated; every step before it is not. Their
-    hint level, attempts and observed misconceptions arrive in the state and
-    are used as they were, so a resumed question does not quietly become an
-    easier one.
-    """
+    """Pick up exactly where the student stopped."""
     active = policy or get_policy()
 
     if state.plan is None:
@@ -704,16 +615,7 @@ def complete_session(
     evidence: TopicEvidence | None = None,
     collected_events: list[EvidenceEventProposal] | None = None,
 ) -> SessionCompletion:
-    """Close the session and report what happened.
-
-    Carries no score. "You predicted the output without help, and LEFT JOIN is
-    still shaky" is something a student can check against their own experience;
-    a percentage after twenty minutes is not, and it is a mastery judgement
-    this phase has no business making.
-
-    A session the student did not finish returns `completed=false`,
-    `partial=true` and the step to resume at. Everything they did stays.
-    """
+    """Close the session and report what happened."""
     plan = state.plan
     events = list(collected_events or [])
 
@@ -818,13 +720,7 @@ def complete_session(
 
 
 def _how_it_went(record) -> str:
-    """How a correct answer was arrived at, in the student's own terms.
-
-    The distinction is what makes the summary worth reading. "Answered without
-    help" and "answered after two hints" are different things to have done, and
-    a summary that reported both as correct would tell the student less than
-    they already know.
-    """
+    """How a correct answer was arrived at, in the student's own terms."""
     hints = int(record.hint_level)
     if record.independent:
         return "answered first time, without help"
@@ -884,13 +780,7 @@ def _interaction_for(
     provider,
     policy: PedagogyPolicy,
 ):
-    """The question the student is answering.
-
-    Rebuilt from the same evidence rather than stored, because it is a pure
-    function of the step and the sources. That keeps the session state small
-    enough to send on every request, and it is what makes the rubric stable:
-    the same step over the same material produces the same question.
-    """
+    """The question the student is answering."""
     content = generate_step_content(
         step,
         state.plan,
@@ -908,12 +798,7 @@ def _interaction_for(
 def fail_session(
     state: LearningSessionState, reason: str = ""
 ) -> tuple[LearningSessionState, InsufficientEvidenceOutcome | None]:
-    """Record a generation failure without losing the session.
-
-    FAILED is recoverable back into the step the student had reached. Nothing
-    they completed is touched, because their progress lives in the state
-    Laravel holds and was never in this service to lose.
-    """
+    """Record a generation failure without losing the session."""
     state.state = transition(state.state, SessionState.FAILED)
     state.updated_at = datetime.now(UTC)
     logger.warning(

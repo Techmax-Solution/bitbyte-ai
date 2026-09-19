@@ -1,21 +1,4 @@
-"""Turning reason codes into sentences.
-
-Explanations are generated **from** the structured reasons, never alongside
-them. That direction matters: a model asked to justify a plan it did not make
-will produce something fluent and unfalsifiable, and the one thing it must
-never say is the thing students most want to hear — that a topic will be on the
-exam. Nothing in the system knows that.
-
-So the deterministic path is the real one. Every reason code has a sentence,
-the sentences compose, and the result is always available with no provider
-configured. A language model may later smooth the phrasing, and it is given the
-codes and nothing else, so the worst it can do is word the same facts
-differently.
-
-The register is deliberately flat. This text appears to someone deciding
-whether to trust a plan, and confident language about uncertain things is how
-that trust is spent.
-"""
+"""Turning reason codes into sentences."""
 
 from __future__ import annotations
 
@@ -43,9 +26,7 @@ _CLAUSES = {
     ReasonCode.FITS_AVAILABLE_TIME: "it fits the time you have today",
 }
 
-# The order reasons are worth hearing in. A student scanning one line wants the
-# deadline and the blocker first; that a topic happens to be next in sequence is
-# true of most topics and explains least.
+# A student scanning one line wants the deadline and the blocker first.
 _PRIORITY = [
     ReasonCode.STUDENT_SELECTED,
     ReasonCode.NO_COVERAGE,
@@ -67,12 +48,7 @@ MAX_CLAUSES = 2
 
 
 def _deadline_clause(assessment: AssessmentContext | None) -> str | None:
-    """A deadline stated as a count, because the count is known exactly.
-
-    Phrased as elapsed days rather than as a prediction. "Your exam is in 12
-    days" is arithmetic; "this will come up in your exam" is a claim nothing in
-    the system can support.
-    """
+    """A deadline stated as a count, because the count is known exactly."""
     if assessment is None or assessment.days_until is None:
         return None
     if assessment.days_until == 0:
@@ -83,12 +59,7 @@ def _deadline_clause(assessment: AssessmentContext | None) -> str | None:
 
 
 def explain_activity(activity: PlannedActivity) -> str:
-    """Why this activity, in one sentence.
-
-    Never mentions internal scores or weights. Those are how the decision was
-    reached; the reasons are what it was reached from, and only the second is
-    the student's business.
-    """
+    """Why this activity, in one sentence."""
     ordered = [code for code in _PRIORITY if code in activity.reason_codes]
     if not ordered:
         return ""

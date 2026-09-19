@@ -1,34 +1,4 @@
-"""Marking answers.
-
-Deterministic first, and for most question types deterministic only.
-
-The rule this module exists to enforce: **do not call a model to decide whether
-the student picked option B.** Multiple choice, true/false, ordering, matching,
-numeric answers and known code output are all settled by comparison. Reaching
-for a language model to check one costs a request per answer, introduces
-variance into a mark that should never vary, and makes a disputed score
-impossible to explain.
-
-Short answers are the case that genuinely needs judgement, and they get a
-rubric rather than a model: criteria read out of the lecturer's own sentence,
-marked by concept coverage. Two things that look like reasonable approaches and
-are not:
-
-- **Exact string comparison** marks a correct paraphrase wrong. A student who
-  writes "the rows that line up in both tables" has answered the question.
-- **Embedding similarity** marks a confident wrong answer right. "LEFT JOIN
-  returns all rows from the left table" overlaps heavily with the INNER JOIN
-  answer and is not it. This is the failure worth guarding hardest, because it
-  is the one that silently rewards the exact misconception the course is trying
-  to correct.
-
-Partial credit is real and is bounded by one rule: a critical error forfeits
-it. A student who names the right concept and then states its opposite has
-demonstrated a confusion, not half an understanding, and paying for the correct
-fragment tells them the contradiction did not matter.
-
-Nothing here computes mastery. A score is a fact about one question.
-"""
+"""Marking answers."""
 
 from __future__ import annotations
 
@@ -62,13 +32,7 @@ _NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
 def _as_part(criterion: RubricCriterion) -> ConceptPart:
-    """Read a wire rubric criterion back into something matchable.
-
-    Reuses the Phase 5 matcher rather than reimplementing it, which is what
-    keeps negation handled the same way in a quiz as in a lesson: an answer
-    that drops the "no" from "no matching row" has reversed the claim, not
-    paraphrased it, and both phases have to agree about that.
-    """
+    """Read a wire rubric criterion back into something matchable."""
     return ConceptPart(
         label=criterion.label,
         terms=tuple(criterion.accepted_terms),
@@ -79,11 +43,7 @@ def _as_part(criterion: RubricCriterion) -> ConceptPart:
 
 
 def _normalise(text: str) -> str:
-    """Safe cleanup of a student's answer.
-
-    Whitespace and case only. The answer is never rewritten into a different
-    answer, because anything more would change what is being marked.
-    """
+    """Safe cleanup of a student's answer."""
     return " ".join(text.lower().split())
 
 
@@ -93,12 +53,7 @@ def _normalise(text: str) -> str:
 def score_multiple_choice(
     question: Question, submission: AnswerSubmission
 ) -> tuple[float, CorrectnessState]:
-    """Marked by identity, never by position.
-
-    The correct option is named by uuid, so a shuffled display cannot change
-    the answer key and a client that reorders options cannot mark a student
-    wrong for picking the right one.
-    """
+    """Marked by identity, never by position."""
     correct = set(question.correct_option_uuids)
     chosen = set(submission.selected_option_uuids)
     if not chosen:
@@ -135,12 +90,7 @@ def score_ordering(
     submission: AnswerSubmission,
     policy: AssessmentPolicy,
 ) -> tuple[float, CorrectnessState]:
-    """Marked per position.
-
-    Getting four of five steps in the right place is worth four fifths, not
-    nothing: the student has the procedure and one transposition, and marking
-    that zero teaches them the question was about luck.
-    """
+    """Marked per position."""
     canonical = [option.uuid for option in question.options]
     submitted = list(submission.ordering)
     if not submitted:
@@ -205,12 +155,7 @@ def score_numeric(
     submission: AnswerSubmission,
     policy: AssessmentPolicy,
 ) -> tuple[float, CorrectnessState]:
-    """Compared as a number, within tolerance.
-
-    Tolerance is relative so a question about 0.5 and one about 50,000 behave
-    sensibly under the same policy, with an absolute floor so that an expected
-    value of zero does not demand exactness no measurement could reach.
-    """
+    """Compared as a number, within tolerance."""
     expected_match = _NUMBER.search(question.expected_answer)
     if expected_match is None:
         return 0.0, CorrectnessState.UNCLEAR
@@ -238,12 +183,7 @@ def score_numeric(
 def score_code_output(
     question: Question, submission: AnswerSubmission
 ) -> tuple[float, CorrectnessState]:
-    """A known expected output, compared as text.
-
-    Whitespace and case are normalised because a student typing the right rows
-    with different spacing has produced the right output. Nothing beyond that
-    is normalised: the content is the answer.
-    """
+    """A known expected output, compared as text."""
     given = _normalise(submission.text_answer)
     if not given:
         return 0.0, CorrectnessState.NOT_ANSWERED
@@ -261,13 +201,7 @@ def score_against_rubric(
     max_score: float,
     policy: AssessmentPolicy,
 ) -> tuple[float, CorrectnessState, list[CriterionResult], float]:
-    """Mark an open answer against the criteria the question was written with.
-
-    Returns the score, the outcome, which criteria were satisfied, and how
-    confident the marking is. The criterion results are kept rather than summed
-    away because "which part did I miss" is the question a student actually
-    asks about a partial mark.
-    """
+    """Mark an open answer against the criteria the question was written with."""
     text = answer.strip()
     if not text or is_non_answer(text):
         return 0.0, CorrectnessState.NOT_ANSWERED, [], 1.0
@@ -275,8 +209,7 @@ def score_against_rubric(
     answer_keys = stems(text)
     normalised = _normalise(text)
 
-    # A whole answer the rubric accepts outright, for the cases where a short
-    # exact answer is the point.
+    # For the cases where a short exact answer is the point.
     for accepted in rubric.acceptable_answers:
         if accepted and _normalise(accepted) in normalised:
             return max_score, CorrectnessState.CORRECT, [], 1.0
@@ -305,8 +238,7 @@ def score_against_rubric(
             if satisfied:
                 earned += criterion.weight
         elif satisfied:
-            # Optional criteria add nothing to the required total but do count
-            # towards showing the student what they got right.
+            # They add nothing to the total but show the student what they got right.
             pass
 
     if required_weight <= 0:
@@ -316,8 +248,7 @@ def score_against_rubric(
     share = earned / required_weight
 
     if critical_hit and policy.scoring.critical_error_forfeits_credit:
-        # The answer contains the right idea and its contradiction. That is a
-        # confusion, not a partial understanding.
+        # The right idea and its contradiction is a confusion, not half an answer.
         return (
             0.0,
             CorrectnessState.INCORRECT,
@@ -340,8 +271,7 @@ def score_against_rubric(
             0.85,
         )
 
-    # Nothing matched. A very short answer is a fragment rather than a wrong
-    # claim, and asking for more is fairer than marking it.
+    # A very short answer is a fragment; asking for more is fairer than marking.
     if len(answer_keys) < policy.scoring.minimum_judgeable_terms and share == 0:
         return 0.0, CorrectnessState.UNCLEAR, results, 0.3
 
@@ -352,13 +282,7 @@ def score_against_rubric(
 def detect_misconception(
     rubric: ScoringRubric, answer: str, results: list[CriterionResult]
 ) -> MisconceptionObservation | None:
-    """A specific confusion, named only when the rubric anticipated it.
-
-    Reported when a critical-error criterion fired: the question was written
-    knowing which neighbouring concept a student might describe instead, and
-    they described it. Anything looser would be a guess about somebody's mind
-    dressed up as a diagnosis.
-    """
+    """A specific confusion, named only when the rubric anticipated it."""
     del answer
     for criterion, result in zip(rubric.criteria, results, strict=False):
         if not (criterion.is_critical_error and result.satisfied):
@@ -384,13 +308,7 @@ def evaluate(
     submission: AnswerSubmission,
     policy: AssessmentPolicy | None = None,
 ) -> QuestionEvaluation:
-    """Mark one answer.
-
-    Chooses the cheapest marker that can settle the question. Everything except
-    a genuinely open answer is decided by comparison, and even the open case
-    uses a rubric rather than a model - so this whole function makes no network
-    calls at all today.
-    """
+    """Mark one answer."""
     active = policy or get_policy()
     kind = EvaluatorKind.DETERMINISTIC
     criterion_results: list[CriterionResult] = []
@@ -421,9 +339,7 @@ def evaluate(
         if observed is not None:
             misconceptions.append(observed)
 
-    # An answer the marker could not grade is not a zero. It is an absence of
-    # information, and recording it as a wrong answer would make evidence out
-    # of something nobody judged.
+    # Not a zero: an absence of information, and nobody judged it.
     if confidence < active.scoring.minimum_evaluation_confidence:
         correctness = CorrectnessState.UNCLEAR
         score = 0.0
@@ -442,9 +358,7 @@ def evaluate(
         source_refs=list(question.source_refs),
         evaluator=kind,
         evaluation_confidence=round(confidence, 3),
-        # A question the gate flagged produces evidence that is flagged too. An
-        # answer to a shaky question is shaky evidence however cleanly it was
-        # marked.
+        # An answer to a shaky question is shaky evidence however cleanly marked.
         evidence_validity=(
             EvidenceValidity.VALID
             if question.validity_status is QuestionValidity.VALIDATED
@@ -470,11 +384,7 @@ def evaluate(
 def _feedback(
     correctness: CorrectnessState, results: list[CriterionResult]
 ) -> str:
-    """What to say about the mark.
-
-    Specific about the answer, silent about the student. Correct parts come
-    first, because somebody told first what they got right reads the rest.
-    """
+    """What to say about the mark."""
     if correctness is CorrectnessState.NOT_ANSWERED:
         return "No answer was given for this question."
     if correctness is CorrectnessState.UNCLEAR:
@@ -512,12 +422,7 @@ def _feedback(
 
 
 def requires_model(question: Question) -> bool:
-    """Whether marking this question could ever need a model.
-
-    False for every deterministic type, which is what the deterministic-first
-    rule is measured against. Short answers are marked by rubric today and
-    return True, because that is the slot a model evaluator would fill.
-    """
+    """Whether marking this question could ever need a model."""
     return not question.question_type.is_deterministically_scorable
 
 
@@ -530,13 +435,7 @@ def rescore(
     submission: AnswerSubmission,
     policy: AssessmentPolicy | None = None,
 ) -> QuestionEvaluation:
-    """Mark an answer again, for a rescore after a question was corrected.
-
-    Deliberately the same function with a different name, because a rescore has
-    to use identical rules to the original mark. Anything else means two
-    students who gave the same answer get different scores depending on when a
-    complaint arrived.
-    """
+    """Mark an answer again, for a rescore after a question was corrected."""
     return evaluate(question, submission, policy)
 
 

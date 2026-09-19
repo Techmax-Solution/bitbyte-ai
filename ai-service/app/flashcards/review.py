@@ -1,28 +1,4 @@
-"""Submitting a review.
-
-One rating in, an updated schedule, a history record and an evidence event out.
-
-Two rules govern this file and both exist because the alternative is a silent
-corruption nobody notices for weeks.
-
-**A retry is not a second review.** A dropped connection makes the client send
-the same rating again, and applying it twice advances the schedule twice - a
-card the student saw once lands three weeks out instead of one. The guard is
-the `review_uuid` the client chose before sending: a submission naming a review
-already applied returns the state untouched and emits no second event. This
-works without the service holding a database because the recently-applied
-identifiers travel on the state, which Laravel persists.
-
-**Flashcard evidence is weak, and is capped here rather than downstream.** One
-self-reported success on one question is not mastery however confidently the
-student pressed Easy, and the cap belongs at the point of emission because the
-consumer is the thing most likely to forget. The distinction Phase 8 actually
-needs is between tapping through a deck and remembering something a week later,
-so every event carries the elapsed time and whether it was the same sitting.
-
-Nothing in this file computes mastery, and nothing in it decides what the
-student studies next.
-"""
+"""Submitting a review."""
 
 from __future__ import annotations
 
@@ -55,27 +31,18 @@ from app.tutor.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# How many applied review identifiers travel with the state. A replay guard,
-# not an audit log: the audit log is Laravel's, and an unbounded list would
-# grow with every review a card ever had.
+# A replay guard, not an audit log. The audit log is Laravel's.
 MAX_APPLIED_REVIEWS = 20
 
-# The ceiling on what a flashcard review may be worth, and the product rule the
-# whole phase turns on. Retrieval practice is real evidence and it is never, by
-# itself, enough to conclude somebody has learned a topic.
+# The product rule the phase turns on: retrieval practice is real evidence
+# and never, by itself, enough to conclude somebody has learned a topic.
 MAX_FLASHCARD_STRENGTH = EvidenceStrength.MODERATE
 
 
 def _correctness(
     rating: ReviewRating, response_correct: bool | None
 ) -> CorrectnessState:
-    """What the rating says about the answer.
-
-    A typed answer that was actually checked wins over the self-rating, because
-    one is a measurement and the other is a report. Where there is no typed
-    answer, HARD is read as a correct recall that cost effort rather than as a
-    partial one: the student did retrieve it.
-    """
+    """What the rating says about the answer."""
     if response_correct is not None:
         return (
             CorrectnessState.CORRECT if response_correct else CorrectnessState.INCORRECT
@@ -90,22 +57,13 @@ def _strength(
     card: Flashcard | None,
     policy: FlashcardPolicy,
 ) -> EvidenceStrength:
-    """How much this one review is worth.
-
-    Delayed successful retrieval is the only thing here that reaches MODERATE,
-    because it is the only thing that demonstrates anything durable. Everything
-    else - a failure, a same-sitting repeat, a card the student has seen twice
-    in ten minutes - is recorded and worth little, which is the honest reading
-    of what happened.
-    """
+    """How much this one review is worth."""
     if review.rating is ReviewRating.AGAIN:
-        # A lapse is real evidence of a gap. It is not evidence of knowledge,
-        # and it is the signal that makes a card come back sooner.
+        # Evidence of a gap, not of knowledge, and why the card comes back sooner.
         return EvidenceStrength.WEAK
 
     if review.same_session_repeat:
-        # Getting a card right ten minutes after getting it wrong shows the
-        # answer is in short-term memory. It says nothing about next week.
+        # Short-term memory. It says nothing about next week.
         return EvidenceStrength.NONE
 
     elapsed = review.elapsed_hours
@@ -118,8 +76,7 @@ def _strength(
     else:
         strength = EvidenceStrength.WEAK
 
-    # A card built from material the extractor read badly cannot back a strong
-    # claim about whether the student understood it.
+    # Badly-read material cannot back a strong claim about understanding.
     if card is not None and any(ref.is_low_confidence for ref in card.source_refs):
         strength = EvidenceStrength.WEAK
 
@@ -127,13 +84,7 @@ def _strength(
 
 
 def _validity(card: Flashcard | None) -> str:
-    """Whether this observation counts as evidence about the course.
-
-    A personal card and a supplementary card are legitimate study aids and are
-    not statements about what the course teaches. Marking their evidence
-    provisional keeps them out of any later judgement about course mastery
-    without discarding the fact that the student did the work.
-    """
+    """Whether this observation counts as evidence about the course."""
     if card is None:
         return "valid"
     if card.provenance_type in {
@@ -152,13 +103,7 @@ def build_evidence_event(
     card: Flashcard | None = None,
     policy: FlashcardPolicy | None = None,
 ) -> EvidenceEventProposal:
-    """One retrieval observation, offered to Phase 8.
-
-    Carries what happened and nothing about what it means. The metadata is what
-    makes the event usable later: without the elapsed time and the same-session
-    flag, a consumer cannot tell durable retention from a student tapping Good
-    four times in a row, and would read the second as the first.
-    """
+    """One retrieval observation, offered to Phase 8."""
     active = policy or get_policy()
     strength = _strength(review, card, active)
 
@@ -175,8 +120,7 @@ def build_evidence_event(
         strength=strength,
         difficulty=card.difficulty.value if card is not None else "medium",
         attempt_count=state.review_count,
-        # A rating given without a hint and without an immediately preceding
-        # sighting is independent retrieval. Same-sitting repeats are not.
+        # Independent retrieval. Same-sitting repeats are not.
         independent=(
             not review.hint_used
             and not review.same_session_repeat
@@ -206,11 +150,7 @@ def build_evidence_event(
 
 
 def _source_quality(card: Flashcard | None) -> str:
-    """The weakest reliability among the card's sources.
-
-    The weakest rather than the mean: a card is only as defensible as the worst
-    page behind it, and averaging hides exactly the page somebody will dispute.
-    """
+    """The weakest reliability among the card's sources."""
     if card is None or not card.source_refs:
         return "unknown"
     order = {"unusable": 0, "low": 1, "medium": 2, "high": 3}
@@ -227,12 +167,7 @@ def submit_review(
     scheduler: Scheduler | None = None,
     policy: FlashcardPolicy | None = None,
 ) -> ReviewOutcome:
-    """Apply one rating, once.
-
-    Returns the state unchanged with `duplicate` set when the review has
-    already been applied. That is a success, not an error: the client retried
-    and the service declined to advance the schedule a second time.
-    """
+    """Apply one rating, once."""
     active = policy or get_policy()
     engine = scheduler or get_scheduler(active)
 
@@ -278,12 +213,7 @@ def submit_in_session(
     scheduler: Scheduler | None = None,
     policy: FlashcardPolicy | None = None,
 ) -> tuple[ReviewSessionState, ReviewOutcome]:
-    """Apply one rating inside a running session, and report progress.
-
-    The session is idempotent for the same reason a single review is: the
-    applied identifiers travel with it, so a retried submission does not mark a
-    second card complete.
-    """
+    """Apply one rating inside a running session, and report progress."""
     active = policy or get_policy()
     if submission.review_uuid in session.applied_review_uuids:
         outcome = ReviewOutcome(
@@ -341,12 +271,7 @@ def summarise_session(
     events: list[EvidenceEventProposal] | None = None,
     cards: list[Flashcard] | None = None,
 ) -> ReviewSessionSummary:
-    """How the session went.
-
-    Counts and dates. No percentage: a number here would be read as how much
-    the student now knows, and this phase has not computed that and must not
-    appear to have done.
-    """
+    """How the session went."""
     by_rating = {rating: 0 for rating in ReviewRating}
     for review in reviews:
         by_rating[review.rating] += 1
@@ -400,12 +325,7 @@ def summarise_session(
 def resume_session(
     session: ReviewSessionState,
 ) -> tuple[ReviewSessionState, ReviewProgress]:
-    """Pick up an interrupted session.
-
-    Nothing is lost and nothing is repeated: the reviews already submitted are
-    Laravel's, and what comes back is the part of the queue that was never
-    reached.
-    """
+    """Pick up an interrupted session."""
     progress = _progress(session, get_policy())
     logger.info(
         "flashcards.session_resumed",

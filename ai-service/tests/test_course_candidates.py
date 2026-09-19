@@ -1,10 +1,4 @@
-"""Outline parsing and topic harvesting.
-
-These protect the property the whole course map rests on: the system proposes
-topics the materials actually name, and never invents the ones a model happens
-to know. Every mandatory sparse-content case from the phase specification is
-here, because each is a way a plausible but fabricated course map gets built.
-"""
+"""Outline parsing and topic harvesting."""
 
 from uuid import UUID, uuid4
 
@@ -76,11 +70,7 @@ ARITHMETIC_OPERATIONS = frozenset(
 
 
 def test_a_lecture_teaching_only_addition_proposes_only_addition() -> None:
-    """The defining case.
-
-    A model knows the other three arithmetic operations. The materials do not
-    mention them, so the course map must not contain them.
-    """
+    """The defining case."""
     found = titles([unit("Addition\n1 + 1 = 2", heading="Addition")])
 
     assert "addition" in found
@@ -114,11 +104,7 @@ def test_a_syllabus_list_declares_every_item_it_names() -> None:
 
 
 def test_scope_and_teaching_evidence_stay_separate() -> None:
-    """A syllabus proves a topic is on the course, never that it is taught.
-
-    Collapsing these is how a study plan sends a student to learn something
-    their materials do not cover.
-    """
+    """A syllabus proves a topic is on the course, never that it is taught."""
     outline_uuid, lecture_uuid = uuid4(), uuid4()
     units = [
         unit(

@@ -1,16 +1,4 @@
-"""Course map generation against a real database.
-
-The unit tests upstream build source units by hand, which is exactly the blind
-spot that let `material_type` default to "pdf" for every chunk in Phase 2 while
-a green test asserted outline behaviour on an object it had constructed itself.
-
-So these run the real path: index materials through Phase 2, then generate a map
-from nothing but what the database holds. If chunk persistence loses a column
-the map depends on, it fails here rather than in production.
-
-Skipped automatically when Postgres is unreachable. Run
-`docker compose up -d postgres` to exercise them.
-"""
+"""Course map generation against a real database."""
 
 from uuid import uuid4
 
@@ -165,12 +153,7 @@ def arithmetic_course(session, course_uuid):
 
 
 def test_source_units_survive_the_trip_through_chunk_storage(session) -> None:
-    """The regression that motivates this file.
-
-    A map is built from chunks, so anything chunk persistence drops is a column
-    the map silently loses. A syllabus that comes back as a PDF cannot anchor
-    scope.
-    """
+    """The regression that motivates this file."""
     course = uuid4()
     arithmetic_course(session, course)
 
@@ -204,11 +187,7 @@ def test_a_students_own_upload_is_recognised_from_its_provenance(session) -> Non
 
 
 def test_a_syllabus_scopes_four_topics_and_the_material_teaches_one(session) -> None:
-    """The phase in one test.
-
-    Scope comes from the syllabus, coverage from the teaching material, and the
-    gap between them is the thing a study plan must not paper over.
-    """
+    """The phase in one test."""
     course = uuid4()
     arithmetic_course(session, course)
 

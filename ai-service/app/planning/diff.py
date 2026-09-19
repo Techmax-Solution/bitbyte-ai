@@ -1,18 +1,4 @@
-"""What changed between two plans.
-
-A student who confirmed a plan and then uploaded a file, or moved an exam date,
-wants to know what moved — not to re-read forty roadmap entries looking for the
-difference.
-
-Every change carries the reason it happened, drawn from the same structured
-vocabulary the planner uses internally. "Your plan changed" is not an
-explanation; "SQL Joins moved earlier because the exam date moved from 30 days
-away to 10" is, and it is also checkable.
-
-Changes are computed by topic rather than by position. A topic that stayed put
-while five others moved around it has not changed, and reporting it as changed
-because its index shifted would bury the two differences that matter.
-"""
+"""What changed between two plans."""
 
 from __future__ import annotations
 
@@ -50,8 +36,7 @@ def _timing_change(before: RoadmapItem, after: RoadmapItem) -> PlanChange | None
     if abs(shift) < SIGNIFICANT_DAYS:
         return None
 
-    # The reason is taken from what the new plan says about the topic, so the
-    # explanation names a cause rather than merely restating the movement.
+    # So the explanation names a cause rather than restating the movement.
     reason = PlanChangeReason.PREREQUISITE_RISK
     if after.assessment_context and before.assessment_context:
         if after.assessment_context.on_date != before.assessment_context.on_date:
@@ -84,8 +69,7 @@ def diff_plans(previous: StudentPlan, current: StudentPlan) -> list[PlanChange]:
         existing = before.get(topic_uuid)
 
         if existing is None:
-            # New work, usually because material arrived that makes a topic
-            # teachable, or a course was added.
+            # Usually new material made a topic teachable, or a course was added.
             changes.append(
                 PlanChange(
                     reason=(
@@ -102,11 +86,8 @@ def diff_plans(previous: StudentPlan, current: StudentPlan) -> list[PlanChange]:
             )
             continue
 
-        # A moved assessment is reported from the date itself, not inferred
-        # from the recommended window shifting. With few topics the window can
-        # start today whatever the deadline, and an exam jumping from forty
-        # days away to seven would otherwise go unmentioned — which is exactly
-        # the change a student most needs to hear about.
+        # From the date itself: the window can start today whatever the deadline,
+        # so an exam jumping from forty days to seven would go unmentioned.
         before_date = (
             existing.assessment_context.on_date if existing.assessment_context else None
         )
@@ -168,8 +149,7 @@ def diff_plans(previous: StudentPlan, current: StudentPlan) -> list[PlanChange]:
     for topic_uuid, item in before.items():
         if topic_uuid in after:
             continue
-        # Gone from the plan, which normally means finished. Never reported as
-        # a removal the student needs to act on.
+        # Normally finished. Never reported as a removal to act on.
         changes.append(
             PlanChange(
                 reason=PlanChangeReason.TOPIC_COMPLETED,

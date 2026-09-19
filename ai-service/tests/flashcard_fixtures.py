@@ -1,14 +1,4 @@
-"""Shared fixtures for the flashcard tests.
-
-The source passages are the evaluation set the specification asks for: factual,
-conceptual, procedural, code, mathematics, a source example, a sparse slide,
-conflicting notes, bad OCR and an outline-only topic. They are written the way
-real course material is written rather than the way a test would like it.
-
-Building `SearchResult` objects directly keeps these tests off the database and
-off the network, and lets a case like "the only evidence is a bad scan" be
-stated exactly rather than approximated.
-"""
+"""Shared fixtures for the flashcard tests."""
 
 from __future__ import annotations
 

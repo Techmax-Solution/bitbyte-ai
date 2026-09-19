@@ -1,31 +1,4 @@
-"""Planning contracts.
-
-What Laravel sends, and what it gets back.
-
-The whole planning snapshot arrives in the request. Availability, assessment
-dates, confirmed course maps, what the student has already done — Laravel owns
-all of it, and the alternative would be the AI service keeping its own copy and
-the two drifting apart. A planner working from a stale mirror of someone's
-timetable produces confident plans for a week that no longer exists.
-
-So the service is stateless about planning inputs. It stores only its own
-proposals, for audit, idempotency and diffing, which is the same division
-Phase 3 drew for course maps.
-
-Three planning objects, deliberately not collapsed into one:
-
-**Roadmap** - the learning sequence inside one course. Long-lived, revised when
-the course changes.
-
-**StudentPlan** - how one student's limited time is divided across every active
-course. Revised when priorities move.
-
-**Mission** - what to do today, bounded by today's actual capacity.
-
-A roadmap is not a calendar and a mission is not a roadmap. Merging them is how
-a planner ends up scheduling a semester minute by minute, which is both wrong
-on the first day and impossible to revise on the second.
-"""
+"""Planning contracts."""
 
 from __future__ import annotations
 
@@ -40,12 +13,7 @@ PLANNER_VERSION = "1.0.0"
 
 
 class ActivityType(str, Enum):
-    """What a student would actually do.
-
-    Content for most of these arrives in later phases. Phase 4 needs only the
-    planning contract: what kind of work it is, how long it takes, and why it
-    was chosen.
-    """
+    """What a student would actually do."""
 
     LEARN_NEW_TOPIC = "learn_new_topic"
     REVIEW_TOPIC = "review_topic"
@@ -55,19 +23,12 @@ class ActivityType(str, Enum):
     TOPIC_PRACTICE = "topic_practice"
     CUMULATIVE_REVIEW = "cumulative_review"
     REVISION_ACTIVITY = "revision_activity"
-    # Not study. The material to teach this topic does not exist yet, and the
-    # useful next action is to add some.
+    # Not study: the useful next action is to add material.
     COVERAGE_RECOVERY = "coverage_recovery"
 
 
 class ReasonCode(str, Enum):
-    """Why an activity was chosen.
-
-    Every material planning decision carries at least one. They are the
-    difference between a planner that can be questioned and one that can only
-    be trusted or ignored, and they are what the human-readable explanation is
-    generated from — never the other way round.
-    """
+    """Why an activity was chosen."""
 
     EXAM_APPROACHING = "exam_approaching"
     PREREQUISITE_BLOCKER = "prerequisite_blocker"
@@ -86,11 +47,7 @@ class ReasonCode(str, Enum):
 
 
 class PlanChangeReason(str, Enum):
-    """Why a plan differs from the one before it.
-
-    Stored so a change can be explained as something that happened rather than
-    as "the AI changed its mind".
-    """
+    """Why a plan differs from the one before it."""
 
     ASSESSMENT_DATE_CHANGED = "assessment_date_changed"
     AVAILABILITY_CHANGED = "availability_changed"
@@ -125,16 +82,7 @@ class CourseState(str, Enum):
 
 
 class MasteryState(str, Enum):
-    """How well a topic is known.
-
-    Phase 8 supplies these properly. Phase 4 accepts them now so that the
-    planner does not need rebuilding when it does.
-
-    `NOT_ENOUGH_EVIDENCE` is the default and must not be read as "knows
-    nothing". A new student has no evidence about anything, and planning as
-    though they were uniformly ignorant would produce a semester of remedial
-    work nobody needs.
-    """
+    """How well a topic is known."""
 
     NOT_ENOUGH_EVIDENCE = "not_enough_evidence"
     EMERGING = "emerging"
@@ -144,11 +92,7 @@ class MasteryState(str, Enum):
 
 
 class SkipReason(str, Enum):
-    """Why a student skipped something, when the product asked.
-
-    Used to decide what to do with the activity, and nothing else. A skip is a
-    scheduling signal, not evidence about the student.
-    """
+    """Why a student skipped something, when the product asked."""
 
     NOT_ENOUGH_TIME = "not_enough_time"
     ALREADY_KNOW_THIS = "already_know_this"
@@ -162,10 +106,7 @@ class SkipReason(str, Enum):
 
 
 class DayAvailability(BaseModel):
-    """Study time on one weekday.
-
-    `weekday` follows Python's convention, Monday being 0.
-    """
+    """Study time on one weekday."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -176,12 +117,7 @@ class DayAvailability(BaseModel):
 
 
 class AvailabilityException(BaseModel):
-    """A named day that differs from the usual pattern.
-
-    Covers both "only 30 minutes tonight" and "away all weekend". A zero here
-    is a real answer, which is why it is a distinct field from the weekly
-    pattern rather than an edit to it.
-    """
+    """A named day that differs from the usual pattern."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -191,18 +127,12 @@ class AvailabilityException(BaseModel):
 
 
 class StudentAvailability(BaseModel):
-    """When a student can study, and for how long.
-
-    An empty `weekly` is not zero capacity, it is an unanswered question. The
-    planner reports `availability_required` rather than inventing a default,
-    because a guess here becomes homework somebody never agreed to.
-    """
+    """When a student can study, and for how long."""
 
     weekly: list[DayAvailability] = Field(default_factory=list)
     exceptions: list[AvailabilityException] = Field(default_factory=list)
     blocked_dates: list[date] = Field(default_factory=list)
-    # Changes when the student edits their schedule, so a plan can record which
-    # version of their availability it was built against.
+    # So a plan records which version of their availability it was built against.
     version: int = 1
 
     @property
@@ -211,37 +141,26 @@ class StudentAvailability(BaseModel):
 
 
 class Assessment(BaseModel):
-    """Something the student is working towards.
-
-    A list rather than one date per course: a course has quizzes, a midterm, a
-    project and a final, and a schema allowing only one exam date forces the
-    product to lie about three of them.
-    """
+    """Something the student is working towards."""
 
     model_config = ConfigDict(frozen=True)
 
     uuid: UUID
     title: str = ""
     on_date: date | None = None
-    # Relative weight where the institution publishes it. Absent is common and
-    # is handled by planning on proximity alone.
+    # Absent is common, and handled by planning on proximity alone.
     weight: float | None = None
     covers_topic_uuids: list[UUID] = Field(default_factory=list)
 
 
 class TopicSnapshot(BaseModel):
-    """One topic of a confirmed course map, as Laravel holds it.
-
-    Carries the Phase 3 judgements the planner depends on, plus the later-phase
-    signals it is designed to accept before they exist.
-    """
+    """One topic of a confirmed course map, as Laravel holds it."""
 
     uuid: UUID
     title: str
     sequence: int = 0
     prerequisite_topic_uuids: list[UUID] = Field(default_factory=list)
-    # Phase 3 labels each edge explicit, structural or inferred. Keyed by
-    # prerequisite uuid so a guess can move the plan less than a stated fact.
+    # Keyed by prerequisite uuid, so a guess moves the plan less than a fact.
     prerequisite_evidence: dict[str, str] = Field(default_factory=dict)
 
     coverage_status: str = "adequate"
@@ -262,12 +181,7 @@ class TopicSnapshot(BaseModel):
 
 
 class CourseSnapshot(BaseModel):
-    """One course as Laravel holds it.
-
-    `map_confirmed` matters. A roadmap built from an unconfirmed AI proposal is
-    a plan built on a guess, and it must be reported as lower confidence rather
-    than presented as the student's course.
-    """
+    """One course as Laravel holds it."""
 
     uuid: UUID
     title: str
@@ -287,12 +201,7 @@ class CourseSnapshot(BaseModel):
 
 
 class CompletedActivity(BaseModel):
-    """Work the student finished, as Laravel recorded it.
-
-    Actual minutes are carried where known so duration estimates can be
-    calibrated against what really happened rather than staying a guess
-    forever.
-    """
+    """Work the student finished, as Laravel recorded it."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -330,12 +239,7 @@ class MissedMission(BaseModel):
 
 
 class StudentOverride(BaseModel):
-    """An explicit instruction from the student.
-
-    Students keep agency over their own time. An override is generally obeyed,
-    and where it forces something out of the plan the trade-off is reported
-    rather than applied silently.
-    """
+    """An explicit instruction from the student."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -348,13 +252,7 @@ class StudentOverride(BaseModel):
 
 
 class PlanningSnapshot(BaseModel):
-    """Everything the planner needs, in one request.
-
-    `for_date` is the student's local calendar day and must be computed in
-    their timezone by the caller or derived here from `timezone`. A mission
-    generated at 23:50 in one zone and 00:10 in another has to be the same
-    mission, and server-local dates cannot deliver that.
-    """
+    """Everything the planner needs, in one request."""
 
     student_uuid: UUID
     semester_uuid: UUID | None = None
@@ -369,8 +267,7 @@ class PlanningSnapshot(BaseModel):
     missed: list[MissedMission] = Field(default_factory=list)
     override: StudentOverride | None = None
 
-    # Set by Laravel when a mission is already under way. The planner leaves it
-    # alone and applies changes to what comes next.
+    # The planner leaves it alone and applies changes to what comes next.
     active_mission_uuid: UUID | None = None
 
     @property
@@ -436,8 +333,7 @@ class PlannedActivity(BaseModel):
     coverage_context: CoverageContext | None = None
 
     is_optional: bool = False
-    # True when the topic is in scope but no material teaches it. The action is
-    # to add material, not to study, and it must never be counted as study time.
+    # Add material, not study, and never counted as study time.
     is_coverage_recovery: bool = False
 
     planner_version: str = PLANNER_VERSION
@@ -445,14 +341,7 @@ class PlannedActivity(BaseModel):
 
 
 class Mission(BaseModel):
-    """What to do today, inside today's actual capacity.
-
-    A student-level object. One mission covers every course, because a student
-    has one evening rather than one evening per course.
-
-    The invariant the whole phase exists to protect:
-    `planned_minutes + buffer_minutes <= available_minutes`.
-    """
+    """What to do today, inside today's actual capacity."""
 
     uuid: UUID = Field(default_factory=uuid4)
     student_uuid: UUID
@@ -492,12 +381,7 @@ class Mission(BaseModel):
 
 
 class RoadmapItem(BaseModel):
-    """One step in a course's learning sequence.
-
-    Priority and ordering, not a calendar slot. A roadmap says what comes next
-    and roughly when it should happen; the mission decides which of it happens
-    today.
-    """
+    """One step in a course's learning sequence."""
 
     uuid: UUID = Field(default_factory=uuid4)
     course_uuid: UUID
@@ -522,12 +406,7 @@ class RoadmapItem(BaseModel):
 
 
 class CourseRoadmap(BaseModel):
-    """The learning sequence for one course.
-
-    `confidence` falls when the course map is unconfirmed. A roadmap over an
-    unverified AI proposal is still useful and must not be presented with the
-    authority of one the student checked.
-    """
+    """The learning sequence for one course."""
 
     course_uuid: UUID
     course_title: str = ""
@@ -568,12 +447,7 @@ class PlanChange(BaseModel):
 
 
 class CapacityReport(BaseModel):
-    """What the week holds, against what it needs.
-
-    `shortfall_minutes` is stated rather than hidden. A planner that quietly
-    drops the excess and calls the week complete is lying by omission, and the
-    student finds out at the exam.
-    """
+    """What the week holds, against what it needs."""
 
     weekly_available_minutes: int = 0
     weekly_usable_minutes: int = 0
@@ -588,11 +462,7 @@ class CapacityReport(BaseModel):
 
 
 class StudentPlan(BaseModel):
-    """The complete proposal for one student.
-
-    Carries the three planning levels together without merging them: roadmaps
-    per course, allocation across courses, and one mission for today.
-    """
+    """The complete proposal for one student."""
 
     uuid: UUID = Field(default_factory=uuid4)
     student_uuid: UUID
@@ -606,8 +476,7 @@ class StudentPlan(BaseModel):
     changes: list[PlanChange] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
-    # Identifies the inputs this plan was built from, so an identical rerun is
-    # recognisable and a plan stays traceable to what caused it.
+    # So an identical rerun is recognisable and a plan stays traceable.
     input_snapshot_hash: str = ""
     planner_version: str = PLANNER_VERSION
     policy_version: str = ""

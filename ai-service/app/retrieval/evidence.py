@@ -1,25 +1,4 @@
-"""Evidence resolver.
-
-Decides whether retrieved sources actually support an answer. It does not answer
-the question; it answers a prior one:
-
-    "Can the uploaded course material support this, and how well?"
-
-This is the component that makes the product trustworthy rather than merely
-fluent. Retrieval returns the closest chunks it can find, and something close is
-always found - a query about multiplication will retrieve a page about addition
-because arithmetic vocabulary overlaps. Without this layer, that near-miss
-becomes a confident answer with a citation to a page that does not support it.
-
-The distinction that matters most is **mention versus explanation**. A slide
-reading "Week 3: Multiplication" contains the word; it does not teach the topic.
-Treating keyword presence as evidence is the single easiest way to produce
-confident, well-cited, wrong answers.
-
-No language model is used here. The decision is made from measurable properties
-of the retrieved text - term coverage, content volume, extraction reliability,
-agreement between sources - so it is deterministic, explainable and free.
-"""
+"""Evidence resolver."""
 
 from __future__ import annotations
 
@@ -33,28 +12,23 @@ from app.retrieval.search import SearchResult
 
 logger = structlog.get_logger(__name__)
 
-# A chunk holding fewer words than this about a topic is a heading or a listing,
-# not an explanation. Slide titles and agenda lines land here.
+# Fewer words than this is a heading or an agenda line, not an explanation.
 MIN_EXPLANATORY_WORDS = 25
 
-# Share of the query terms that must appear in retrieved text before the
-# material is considered to address the question at all.
+# Below this, the material does not address the question at all.
 MIN_TERM_COVERAGE = 0.4
 
-# Below this share, the topic is mentioned but the surrounding material does not
-# develop it.
+# Below this, the topic is mentioned but not developed.
 MIN_SUPPORT_COVERAGE = 0.7
 
-# Words carrying no topical signal. Kept deliberately short: an aggressive stop
-# list would discard terms that matter in technical material.
+# Kept short: an aggressive stop list discards terms technical material needs.
 _STOPWORDS = frozenset(
     """a an and are as at be by can could do does explain for from how i in is it
     its me my of on or please show that the their them then there these this to
     up us was what when where which who why will with would you your""".split()
 )
 
-# Requests for teaching rather than lookup. These need explanatory evidence, not
-# a passing reference, so a mention is insufficient for them.
+# Teaching needs explanatory evidence, so a mention is insufficient.
 _INSTRUCTIONAL_INTENT = re.compile(
     r"\b(explain|teach|how (do|does|to)|walk me through|show me how|"
     r"demonstrate|derive|prove|why does|describe how)\b",
@@ -89,11 +63,7 @@ class Answerability(str, Enum):
 
 
 class ReasonCode(str, Enum):
-    """Why the resolver decided as it did.
-
-    Stable machine-readable codes so Laravel can render an appropriate message
-    without parsing prose.
-    """
+    """Why the resolver decided as it did."""
 
     NO_RESULTS = "no_results"
     TOPIC_ABSENT = "topic_absent"
@@ -107,11 +77,7 @@ class ReasonCode(str, Enum):
 
 @dataclass
 class EvidenceAssessment:
-    """The resolver's structured verdict.
-
-    Carries the supporting results so the answer layer never has to re-retrieve,
-    and so citations can be validated against exactly what was judged.
-    """
+    """The resolver's structured verdict."""
 
     support_status: SupportStatus
     answerability: Answerability
@@ -134,13 +100,7 @@ class EvidenceAssessment:
 
 
 def query_terms(query: str) -> list[str]:
-    """Topical terms from a question, stopwords removed.
-
-    Short tokens are kept when they are numeric or symbolic. Dropping them by
-    length would discard the entire content of "What is 1 + 1?", and with it
-    every arithmetic, formula and code query - exactly the material this
-    product is built to handle.
-    """
+    """Topical terms from a question, stopwords removed."""
     tokens = re.findall(r"[a-z0-9_+\-*/=<>^]+", query.lower())
     terms = []
     for token in tokens:
@@ -164,11 +124,7 @@ def _coverage(terms: list[str], text: str) -> tuple[float, list[str], list[str]]
 
 
 def _explanatory_words(results: list[SearchResult], terms: list[str]) -> int:
-    """Words in chunks that actually discuss the query terms.
-
-    Counts only chunks mentioning a query term, so a long unrelated passage
-    retrieved by weak similarity cannot be mistaken for explanation.
-    """
+    """Words in chunks that actually discuss the query terms."""
     total = 0
     for result in results:
         lowered = result.text.lower()
@@ -181,14 +137,7 @@ _NUMERIC_CLAIM = re.compile(r"(\d+\s*[+\-*/x×]\s*\d+)\s*=\s*(\d+)")
 
 
 def _detect_conflicts(results: list[SearchResult]) -> list[SearchResult]:
-    """Sources that state contradictory results for the same expression.
-
-    Deliberately narrow: it catches arithmetic and definitional equalities where
-    disagreement is unambiguous. Broad semantic contradiction detection would
-    need a model and would produce false alarms on material that merely differs
-    in emphasis; silently choosing a winner is the failure to avoid, and a
-    missed subtle conflict is less harmful than a fabricated one.
-    """
+    """Sources that state contradictory results for the same expression."""
     claims: dict[str, list[tuple[str, SearchResult]]] = {}
 
     for result in results:
@@ -213,12 +162,7 @@ def _detect_conflicts(results: list[SearchResult]) -> list[SearchResult]:
 
 
 def _is_scope_evidence(result: SearchResult) -> bool:
-    """Whether a chunk is a syllabus or outline listing rather than teaching.
-
-    An outline proves a topic is on the course; it does not teach it. The
-    distinction lets the resolver answer "is this examinable?" from an outline
-    while refusing "teach me this" from the same source.
-    """
+    """Whether a chunk is a syllabus or outline listing rather than teaching."""
     if result.material_type == "course_outline":
         return True
     path = (result.heading_path or "").lower()
@@ -251,17 +195,14 @@ def resolve(
     combined = " ".join(result.text for result in results)
     coverage, found, missing = _coverage(terms, combined)
 
-    # An outline listing the topic proves it is in scope even when the rest of
-    # the question does not match. Checked before the coverage gate so that
-    # phrasing like "from my course materials" cannot mask real scope evidence.
+    # Checked first so phrasing like "from my materials" cannot mask scope evidence.
     scope_sources = [r for r in results if _is_scope_evidence(r)]
     topic_in_scope = any(
         any(term in r.text.lower() for term in terms if len(term) > 3)
         for r in scope_sources
     )
     if topic_in_scope and _SCOPE_INTENT.search(query):
-        # The outline is exactly the right evidence for a scope question, even
-        # though it could not teach the topic.
+        # Right evidence for scope, even though it could not teach the topic.
         return EvidenceAssessment(
             support_status=SupportStatus.FULLY_SUPPORTED,
             answerability=Answerability.SUFFICIENT,
@@ -290,9 +231,7 @@ def resolve(
             ),
         )
 
-    # Nothing in the retrieved material addresses the question. Retrieval always
-    # returns its nearest neighbours, so this is the common case for a topic the
-    # course does not cover.
+    # Retrieval always returns neighbours, so this is the common uncovered case.
     if coverage < MIN_TERM_COVERAGE:
         return EvidenceAssessment(
             support_status=SupportStatus.UNSUPPORTED,
@@ -325,8 +264,7 @@ def resolve(
     relevant = [r for r in results if any(t in r.text.lower() for t in terms)]
     usable = [r for r in relevant if not r.is_low_confidence]
 
-    # Every source touching the topic was read badly. An answer built on it
-    # would present OCR guesswork as course content.
+    # An answer built on it would present OCR guesswork as course content.
     if relevant and not usable:
         return EvidenceAssessment(
             support_status=SupportStatus.LOW_CONFIDENCE,
@@ -362,8 +300,7 @@ def resolve(
             ),
         )
 
-    # The topic appears but is not developed: a title, an agenda line, a bullet
-    # in a list. Keyword presence is not evidence.
+    # A title, an agenda line, a bullet. Keyword presence is not evidence.
     if explanatory < MIN_EXPLANATORY_WORDS:
         return EvidenceAssessment(
             support_status=SupportStatus.MENTION_ONLY,
@@ -379,8 +316,7 @@ def resolve(
             ),
         )
 
-    # Some of what was asked is covered and some is not. Answering the supported
-    # part and naming the gap is more useful than refusing outright.
+    # Answering the supported part and naming the gap beats refusing outright.
     if coverage < MIN_SUPPORT_COVERAGE or (wants_teaching and missing):
         return EvidenceAssessment(
             support_status=SupportStatus.PARTIALLY_SUPPORTED,

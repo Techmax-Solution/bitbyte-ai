@@ -1,16 +1,4 @@
-"""Mastery endpoint contract and quality harness.
-
-Three things the unit tests cannot see: that the routes are authenticated like
-every other internal route, that the shapes round-trip so Laravel can send back
-what it was given, and that the quality numbers are computed the same way every
-time.
-
-The harness matters more here than elsewhere in the product. A mastery estimate
-cannot be checked by looking at it - nobody reading "Secure" can tell whether it
-rested on twelve varied successes or one lucky click - so the properties that
-make it trustworthy are measured rather than inspected, and the measurements are
-asserted here.
-"""
+"""Mastery endpoint contract and quality harness."""
 
 from __future__ import annotations
 
@@ -217,11 +205,7 @@ def test_a_malformed_request_is_rejected_before_any_work(client, auth) -> None:
 
 
 def test_no_endpoint_can_produce_a_plan(client, auth) -> None:
-    """There is exactly one planning engine and it is Phase 4's.
-
-    Asserted on the surface rather than trusted, because "signals only" is the
-    kind of boundary that erodes one convenient endpoint at a time.
-    """
+    """There is exactly one planning engine and it is Phase 4's."""
     paths = [path for path in app.openapi()["paths"] if "mastery" in path]
 
     for path in paths:
@@ -261,27 +245,19 @@ def test_no_passive_activity_ever_became_mastery() -> None:
 
 
 def test_no_topic_shows_a_number_it_has_not_earned() -> None:
-    """The single most damaging thing this model could display is 0% for a
-    topic nobody has been asked about."""
+    """The single most damaging thing this model could display is 0% for a"""
     assert no_estimate_without_evidence(population())
 
 
 def test_confidence_is_never_high_on_thin_evidence() -> None:
-    """High confidence is a claim about how much evidence there is.
-
-    If this ever fires, the two axes have collapsed into one.
-    """
+    """High confidence is a claim about how much evidence there is."""
     calibration = confidence_calibration(population())
 
     assert calibration["high_confidence_on_thin_evidence"] == 0
 
 
 def test_confidence_and_mastery_have_not_merged_into_one_axis() -> None:
-    """Richer evidence should mean higher confidence on average.
-
-    Checked as a trend rather than a correlation, because the specific failure
-    that matters is being sure about very little.
-    """
+    """Richer evidence should mean higher confidence on average."""
     calibration = confidence_calibration(population())
     means = calibration["mean_events_by_confidence"]
 
@@ -290,11 +266,7 @@ def test_confidence_and_mastery_have_not_merged_into_one_axis() -> None:
 
 
 def test_one_extra_answer_cannot_swing_a_well_evidenced_topic() -> None:
-    """Spike resistance.
-
-    A large movement here means the model is last-answer-wins wearing a
-    weighted average, and months of evidence can be undone by a bad morning.
-    """
+    """Spike resistance."""
     history = sustained_mastery()
     before = snapshot_of(history)
     after = snapshot_of(
@@ -306,9 +278,7 @@ def test_one_extra_answer_cannot_swing_a_well_evidenced_topic() -> None:
 
 
 def test_the_model_does_not_oscillate_across_a_run_of_answers() -> None:
-    """A student watching Developing to Secure to Developing learns the label
-    means nothing. Hysteresis exists to prevent it, and tuning hysteresis away
-    would not otherwise be noticed."""
+    """Oscillating between states teaches a student the label means nothing."""
     context = TopicContext(topic_uuid=TOPIC, title="SQL Joins", course_uuid=COURSE)
     events: list = []
     changes = []
@@ -342,8 +312,7 @@ def test_the_model_does_not_oscillate_across_a_run_of_answers() -> None:
 
 
 def test_excluded_evidence_is_reported_with_a_reason() -> None:
-    """Exclusions climbing says something changed upstream, and says it before
-    a student notices their progress stopped moving."""
+    """Exclusions climbing says something changed upstream, and says it before"""
     snapshot = snapshot_of(
         normalised(
             quiz_event(correct=True, days_ago=3),
@@ -359,8 +328,7 @@ def test_excluded_evidence_is_reported_with_a_reason() -> None:
 
 
 def test_the_metrics_record_no_student_answers() -> None:
-    """A metrics table is where a private answer gets kept for years by
-    accident."""
+    """A metrics table is where a private answer gets kept for years by accident."""
     reported = str(measure_distribution(population()).as_dict())
     reported += str(confidence_calibration(population()))
 
@@ -369,11 +337,7 @@ def test_the_metrics_record_no_student_answers() -> None:
 
 
 def test_a_high_not_enough_evidence_rate_is_reported_not_hidden() -> None:
-    """It describes a course nobody has been assessed on.
-
-    The correct response is to ask questions, not to lower the evidence floor
-    until the number improves.
-    """
+    """It describes a course nobody has been assessed on."""
     unassessed = [snapshot_of([]) for _ in range(5)]
 
     metrics = measure_distribution(unassessed)
@@ -383,8 +347,7 @@ def test_a_high_not_enough_evidence_rate_is_reported_not_hidden() -> None:
 
 
 def test_every_state_is_reachable_across_the_population() -> None:
-    """Guards against a model that has quietly collapsed to two or three
-    states, which would look fine in any single test."""
+    """Guards against a model that has quietly collapsed to two or three"""
     states = {snapshot.state for snapshot in population()}
 
     assert MasteryState.NOT_ENOUGH_EVIDENCE in states

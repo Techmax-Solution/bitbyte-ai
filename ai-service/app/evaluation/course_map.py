@@ -1,20 +1,4 @@
-"""Course map quality metrics.
-
-One number matters more than the rest, and it is the one a system inclined to
-flatter itself would not compute.
-
-**`unsupported_topic_rate`** is the fraction of proposed topics whose title does
-not literally appear in a source they cite. It should be zero, because nothing
-in the deterministic pipeline generates strings. Measuring it anyway is the
-point: the moment a language model is allowed to propose topics, this is the
-number that moves, and a metric added only after the failure it detects is a
-metric nobody trusts.
-
-The rest describe the shape of a map rather than judge it. A course where most
-topics are `mention_only` is not a bad map; it is an accurate map of a course
-whose materials are thin, and the correct response is to ask the student for
-more material rather than to tune the numbers until the map looks better.
-"""
+"""Course map quality metrics."""
 
 from __future__ import annotations
 
@@ -53,12 +37,7 @@ class CourseMapMetrics:
 
     @property
     def unsupported_topic_rate(self) -> float:
-        """Topics whose title no cited source contains.
-
-        The grounding invariant, expressed as a number. Zero is the only
-        acceptable value; anything else means the map is asserting a topic the
-        material does not name.
-        """
+        """Topics whose title no cited source contains."""
         if not self.topics:
             return 0.0
         return round(self.unsupported_topics / self.topics, 4)
@@ -93,12 +72,7 @@ class CourseMapMetrics:
 
 
 def _is_supported(title: str, proposal_topic) -> bool:
-    """Whether a cited source actually contains the topic's title.
-
-    Compared on the conservative key so casing and punctuation cannot cause a
-    false alarm, and no looser than that: the question is whether the document
-    contains the phrase, not whether it implies it.
-    """
+    """Whether a cited source actually contains the topic's title."""
     key = merge_key(title)
     if not key:
         return False

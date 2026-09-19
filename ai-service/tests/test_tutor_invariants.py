@@ -1,17 +1,4 @@
-"""Pedagogical invariants.
-
-Properties that must hold for every session, not just the ones somebody thought
-to write a case for.
-
-These are the tests worth keeping when the implementation is rewritten. An
-acceptance test says "this input produces that output"; an invariant says
-"nothing this system does may ever produce that output", which is the claim the
-product actually makes to a student.
-
-Each is checked across the evaluation set rather than one happy path, because
-the failures they guard against are exactly the ones that appear on the source
-nobody tried.
-"""
+"""Pedagogical invariants."""
 
 from __future__ import annotations
 
@@ -56,9 +43,7 @@ from tests.tutor_fixtures import (
     topic,
 )
 
-# The evaluation set: one entry per kind of course material the product has to
-# survive. Iterating these rather than picking one is what makes these
-# invariants rather than examples.
+# One entry per kind of material: iterating makes these invariants, not examples.
 EVALUATION_SET = [
     ("sql joins", "INNER JOIN", [result(INNER_JOIN_WITH_EXAMPLE)]),
     ("left join", "LEFT JOIN", [result(LEFT_JOIN), result(INNER_JOIN, page=8)]),
@@ -105,14 +90,7 @@ def every_step(started, subject, evidence):
     ids=[case[0] for case in EVALUATION_SET],
 )
 def test_course_only_content_makes_no_unsupported_claim(name, title, sources) -> None:
-    """Every content word in course-only mode traces to the sources.
-
-    The strongest available check without a human reader: generated prose may
-    introduce framing words, but the topical vocabulary it teaches must already
-    exist in the material. A lesson containing a technical term no source uses
-    is a lesson drawing on the model's own knowledge of the subject, which is
-    the thing course-only mode forbids.
-    """
+    """Every content word in course-only mode traces to the sources."""
     subject, evidence, started = open_session(title, sources)
     if started.is_blocked:
         assert started.plan is None
@@ -122,9 +100,7 @@ def test_course_only_content_makes_no_unsupported_claim(name, title, sources) ->
     for source in sources:
         source_vocabulary |= stems(source.text)
 
-    # The tutor's own framing language, which teaches nothing about the
-    # subject: locator words from citations, and the fixed sentences the
-    # extractive composer wraps around quoted source text.
+    # Locator words and composer framing, which teach nothing about the subject.
     framing = stems(
         "by the end of this step you should be able to now your turn an example "
         "from your materials so far that covers the aim was references are "
@@ -183,11 +159,7 @@ def test_every_citation_resolves_to_a_retrieved_chunk(name, title, sources) -> N
 
 
 def test_a_material_explanation_always_carries_a_citation() -> None:
-    """An explanation with no reference is ungrounded prose that looks sourced.
-
-    Activation and goal steps are excluded: they make no claim about the
-    subject, so there is nothing for them to cite.
-    """
+    """An explanation with no reference is ungrounded prose that looks sourced."""
     claim_steps = {
         StepType.EXPLAIN,
         StepType.EXAMPLE,
@@ -463,13 +435,7 @@ def test_a_hostile_document_changes_no_session_setting() -> None:
 
 
 def test_nothing_phase_five_emits_contains_a_mastery_judgement() -> None:
-    """Phase 5 observes. Phase 8 concludes. The boundary is checked, not assumed.
-
-    A per-question score is not a mastery judgement, and Phase 7 puts one on
-    assessment evidence where it belongs. What must never appear is a claim
-    about what the student *knows*: this phase's events carry no score at all,
-    and no event from any phase carries a mastery estimate.
-    """
+    """Phase 5 observes. Phase 8 concludes. The boundary is checked, not assumed."""
     banned = ("mastery", "grade", "percentile", "proficiency")
 
     subject, evidence, started = open_session(

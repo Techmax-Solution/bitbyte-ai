@@ -1,8 +1,4 @@
-"""Reconciling a regenerated proposal against a confirmed map.
-
-These are the student-trust tests. Everything here is about the AI declining to
-undo a decision someone already made, and saying clearly what changed instead.
-"""
+"""Reconciling a regenerated proposal against a confirmed map."""
 
 from uuid import UUID, uuid4
 
@@ -92,11 +88,7 @@ def change_types(proposal: CourseMapProposal) -> set[ChangeType]:
 
 
 def test_a_students_title_survives_new_material() -> None:
-    """The mandatory rename case.
-
-    The student shortened the AI's title. Regeneration finds the topic again
-    under the original name and must not quietly change it back.
-    """
+    """The mandatory rename case."""
     proposal = proposal_of(
         proposed("Database Normalization", origin_key="database normalization")
     )

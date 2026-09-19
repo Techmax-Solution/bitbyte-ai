@@ -1,17 +1,4 @@
-"""Retrieval persistence.
-
-Retrieval chunks are a search artefact derived from Phase 1 source units. They
-are deliberately a separate table: chunking strategies and embedding models will
-change, and re-chunking must never require re-reading the original file.
-
-Two invariants are enforced here rather than left to callers:
-
-- **Course scope is a column, not a convention.** Every query filters on it, so
-  a vector that happens to be similar cannot leak across courses.
-- **Only one version of a material is active.** Reprocessing supersedes the old
-  chunks rather than adding a second set, so a document cannot appear twice as
-  independent evidence.
-"""
+"""Retrieval persistence."""
 
 from __future__ import annotations
 
@@ -34,8 +21,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-# Bumped when chunking behaviour changes in a way that alters output, so chunks
-# from different strategies stay distinguishable and can be regenerated.
+# So chunks from different strategies stay distinguishable and regenerable.
 CHUNKING_VERSION = "1.0.0"
 
 
@@ -44,12 +30,7 @@ class Base(DeclarativeBase):
 
 
 class IndexState(str, Enum):
-    """Lifecycle of a material's retrieval index.
-
-    Mirrors the job states from Phase 0 rather than inventing a parallel
-    vocabulary: PARTIAL means some chunks embedded and some did not, which is a
-    usable index with known gaps rather than a failure.
-    """
+    """Lifecycle of a material's retrieval index."""
 
     PENDING = "pending"
     CHUNKING = "chunking"
@@ -62,11 +43,7 @@ class IndexState(str, Enum):
 
 
 class ChunkStatus(str, Enum):
-    """Whether a chunk participates in retrieval.
-
-    Superseded chunks are kept rather than deleted so an answer given last week
-    can still be explained, but only ACTIVE chunks are ever searched.
-    """
+    """Whether a chunk participates in retrieval."""
 
     ACTIVE = "active"
     SUPERSEDED = "superseded"
@@ -101,8 +78,7 @@ class RetrievalIndex(Base):
     embedding_model: Mapped[str] = mapped_column(String(80), default="")
     embedding_dimensions: Mapped[int] = mapped_column(Integer, default=0)
 
-    # Fingerprint of the source file. Together with the version columns it makes
-    # reindexing idempotent: the same input at the same versions is a no-op.
+    # With the version columns, makes reindexing idempotent: same input, no-op.
     file_hash: Mapped[str] = mapped_column(String(64), default="")
 
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -127,13 +103,7 @@ class RetrievalIndex(Base):
 
 
 class RetrievalChunk(Base):
-    """A searchable piece of course material, traceable to its source units.
-
-    `chunk_text` is source-derived content only. `embedding_text` may prepend
-    structural metadata drawn from the document itself (heading, section) to
-    improve retrieval, but never model-generated expansion: enriching a sparse
-    slide would make the vector claim coverage the document does not have.
-    """
+    """A searchable piece of course material, traceable to its source units."""
 
     __tablename__ = "retrieval_chunks"
 
@@ -163,8 +133,7 @@ class RetrievalChunk(Base):
     heading: Mapped[str | None] = mapped_column(String(300), nullable=True)
     heading_path: Mapped[str | None] = mapped_column(String(600), nullable=True)
 
-    # All locators the chunk draws on. A chunk spanning pages 12 and 13 cites
-    # both, because citing only one would point at partial evidence.
+    # A chunk spanning pages 12 and 13 cites both: one would be partial evidence.
     locator_type: Mapped[str] = mapped_column(String(20), default="page")
     locator_values: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list)
 
@@ -181,9 +150,8 @@ class RetrievalChunk(Base):
     material_type: Mapped[str] = mapped_column(String(20), default="pdf")
     provenance_type: Mapped[str] = mapped_column(String(30), default="lecturer_source")
 
-    # Objective content measurements carried through from Phase 1. A chunk can
-    # be perfectly extracted and still hold almost nothing, which the evidence
-    # resolver needs in order to tell a mention from an explanation.
+    # A chunk can be perfectly extracted and hold almost nothing, which the
+    # evidence resolver needs in order to tell a mention from an explanation.
     word_count: Mapped[int] = mapped_column(Integer, default=0)
     content_type: Mapped[str] = mapped_column(String(20), default="paragraph")
 
@@ -204,8 +172,7 @@ class RetrievalChunk(Base):
     index: Mapped[RetrievalIndex] = relationship(back_populates="chunks")
 
     __table_args__ = (
-        # Course scope leads every retrieval index: it is the filter that must
-        # never be optional.
+        # The filter that must never be optional.
         Index("ix_chunks_course_active", "course_uuid", "status"),
         Index("ix_chunks_material", "material_uuid", "status"),
         Index("ix_chunks_hash", "content_hash"),
@@ -218,15 +185,9 @@ class RetrievalChunk(Base):
 
 
 def create_schema(engine) -> None:
-    """Create the extension, tables and vector index.
-
-    Uses IF NOT EXISTS throughout so it is safe to call on every start, which
-    keeps local development and tests from needing a separate migration step.
-    """
-    # Imported for its side effect: a table registers on Base.metadata when its
-    # module is imported, so course map tables would silently never be created
-    # without this. Local to the function because that package imports Base from
-    # here.
+    """Create the extension, tables and vector index."""
+    # Imported for its side effect: course map tables would never be created.
+    # Local to the function because that package imports Base from here.
     import app.course_intelligence.models  # noqa: F401
 
     with engine.begin() as connection:
@@ -234,8 +195,7 @@ def create_schema(engine) -> None:
     Base.metadata.create_all(engine)
 
     with engine.begin() as connection:
-        # HNSW gives better recall/latency than IVFFlat and needs no training
-        # pass, which matters because an index here starts empty and grows.
+        # Better recall/latency than IVFFlat, and no training pass on an empty index.
         connection.execute(
             text(
                 "CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw "

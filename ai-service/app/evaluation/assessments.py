@@ -1,40 +1,4 @@
-"""Assessment quality metrics.
-
-Four numbers decide whether this engine can be trusted, and three of them are
-ones a system inclined to flatter itself would leave uncomputed.
-
-**`unsupported_question_rate`** is the share of published questions whose answer
-is not stated in the source they cite. It is zero today by construction, because
-every candidate is read out of a sentence rather than written. Measuring it
-anyway is the whole point: the moment a model is allowed to phrase questions,
-this is the number that moves, and a metric added after the failure it detects
-is a metric nobody trusts.
-
-**`false_positive_rate`** is the share of marked answers where a wrong answer
-was marked correct. It is the most damaging failure the engine has, because the
-student is told their misconception is understanding and there is nothing in the
-product that would later contradict it. It is measured against a fixed set of
-answers with known verdicts rather than against live marking, because live
-marking has no ground truth to compare with.
-
-**`invalid_evidence_rate`** is the share of evidence events that are disputed or
-invalid. It is not a target to minimise. A high value after a reported question
-means the reporting mechanism works.
-
-**`blocked_rate`** is the share of topics that produced no quiz. A high value is
-not a failure of the generator; it is an accurate description of a course whose
-materials are thin. The correct response is to ask the student for more
-material, not to loosen the gate until the number improves - which is exactly
-how a product starts inventing questions.
-
-The rejection mix is the operational metric. Duplicates climbing, or answer
-support collapsing, says something changed upstream in extraction or retrieval,
-and says it before a student notices the quiz got worse.
-
-**No question text and no student answers are recorded here.** Counts, rates and
-enum names carry everything the metrics need, and a metrics table is exactly the
-sort of place a private answer ends up being kept for years by accident.
-"""
+"""Assessment quality metrics."""
 
 from __future__ import annotations
 
@@ -57,9 +21,7 @@ from app.tutor.schemas import CorrectnessState, EvidenceStrength
 
 logger = structlog.get_logger(__name__)
 
-# Share of an answer's content words that must appear in the cited page for the
-# question to count as grounded. The generation gate's own threshold, reused so
-# the metric measures the rule rather than a second opinion about it.
+# The generation gate's own threshold, so the metric measures the rule.
 _SUPPORT_FLOOR = 0.8
 
 
@@ -87,12 +49,7 @@ class GenerationMetrics:
 
     @property
     def acceptance_rate(self) -> float:
-        """Share of candidates that became questions.
-
-        Low is not bad. The gate exists to reject, and a run that published two
-        of eleven candidates is describing material that supports two good
-        questions.
-        """
+        """Share of candidates that became questions."""
         if not self.candidates:
             return 0.0
         return round(self.questions_accepted / self.candidates, 4)
@@ -125,11 +82,7 @@ class GenerationMetrics:
 
     @property
     def blueprint_fulfilment(self) -> float:
-        """How much of what was asked for the material could actually support.
-
-        Reported rather than padded. A blueprint met at 40% is six good
-        questions and four the material could not justify.
-        """
+        """How much of what was asked for the material could actually support."""
         if not self.blueprint_requested:
             return 0.0
         met = self.blueprint_requested - self.blueprint_unfulfilled
@@ -166,24 +119,7 @@ class GenerationMetrics:
 
 
 def _answer_is_supported(question: Question, evidence: TopicEvidence) -> bool:
-    """Whether the material the question cites actually states its answer.
-
-    Measured against the chunks the question cites, taken together, and not
-    against the whole retrieval set. The question is "did this draw on what it
-    says it drew on", so citing several pages is legitimate: a matching
-    question's key spans two concepts by design and no single page states the
-    whole of it.
-
-    The concept still has to be named somewhere in that set. Without it a
-    question about INNER JOIN counts as grounded by a page about LEFT JOIN,
-    which shares most of its content words - and the metric reports zero while
-    the failure it exists to catch is happening.
-
-    Deliberately a different rule from the question bank's revalidation check,
-    which requires a *single* current page to state the answer. That one asks
-    whether the material still says this; this one asks whether the question
-    was built from what it cited.
-    """
+    """Whether the material the question cites actually states its answer."""
     cited = {ref.chunk_uuid for ref in question.source_refs}
     texts = [r.text for r in evidence.supporting if r.chunk_uuid in cited]
     if not texts:
@@ -209,11 +145,7 @@ def _answer_is_supported(question: Question, evidence: TopicEvidence) -> bool:
 def measure_generation(
     results: list[tuple[QuizGenerationResult, TopicEvidence]],
 ) -> GenerationMetrics:
-    """Measure a set of generation runs.
-
-    Takes the evidence alongside each result so grounding can be checked
-    against the material rather than taken on the generator's word.
-    """
+    """Measure a set of generation runs."""
     metrics = GenerationMetrics()
 
     for outcome, evidence in results:
@@ -261,16 +193,7 @@ def measure_generation(
 
 @dataclass
 class ScoringMetrics:
-    """Measurements over a set of answers with known verdicts.
-
-    Both error rates are reported because they are not interchangeable.
-
-    A **false positive** - a wrong answer marked correct - tells a student their
-    misconception is understanding, and nothing later in the product
-    contradicts it. A **false negative** - a correct answer marked wrong - is
-    visible, annoying, and disputable by the student. The first is the one that
-    has to stay at zero.
-    """
+    """Measurements over a set of answers with known verdicts."""
 
     answers: int = 0
     correct_verdicts: int = 0
@@ -306,11 +229,7 @@ class ScoringMetrics:
 
     @property
     def deterministic_share(self) -> float:
-        """How much marking is settled by comparison rather than judgement.
-
-        Reported because the deterministic-first rule is a claim about cost and
-        explainability, and a claim nobody measures quietly stops being true.
-        """
+        """How much marking is settled by comparison rather than judgement."""
         if not self.answers:
             return 0.0
         return round(self.deterministic / self.answers, 4)
@@ -340,12 +259,7 @@ class ScoringMetrics:
 def measure_scoring(
     graded: list[tuple[QuestionEvaluation, str]],
 ) -> ScoringMetrics:
-    """Measure marking against verdicts known in advance.
-
-    Each entry is an evaluation and the `CorrectnessState` value the golden set
-    says it should have. Only the enum values are read; no answer text reaches
-    this function.
-    """
+    """Measure marking against verdicts known in advance."""
     metrics = ScoringMetrics()
 
     for evaluation, expected in graded:
@@ -392,11 +306,7 @@ class EvidenceMetrics:
 
     @property
     def invalid_evidence_rate(self) -> float:
-        """Not a target to minimise.
-
-        A high value after a question was reported means the reporting
-        mechanism works.
-        """
+        """Not a target to minimise."""
         if not self.events:
             return 0.0
         return round((self.disputed + self.invalid) / self.events, 4)
@@ -442,12 +352,7 @@ def measure_evidence(events: list) -> EvidenceMetrics:
 
 
 def no_question_is_ungrounded(questions: list[Question]) -> bool:
-    """The grounding invariant, as a boolean for a test to assert.
-
-    A course-grounded question without citations is the failure every earlier
-    phase exists to prevent, so it gets a named check rather than living only
-    inside a rate that somebody has to remember to read.
-    """
+    """The grounding invariant, as a boolean for a test to assert."""
     return all(
         question.source_refs
         for question in questions
@@ -458,21 +363,12 @@ def no_question_is_ungrounded(questions: list[Question]) -> bool:
 def no_wrong_answer_was_marked_correct(
     graded: list[tuple[QuestionEvaluation, str]],
 ) -> bool:
-    """The one metric with a fixed target.
-
-    Separate from the rate because "is it zero" is the question, and a rate is
-    read as a trend.
-    """
+    """The one metric with a fixed target."""
     return measure_scoring(graded).false_positives == 0
 
 
 def aggregate(runs: list[GenerationMetrics]) -> dict:
-    """Roll several generation runs into one report.
-
-    Rates are recomputed from the totals rather than averaged, because a mean of
-    rates weights a topic that produced one question the same as one that
-    produced eight.
-    """
+    """Roll several generation runs into one report."""
     total = GenerationMetrics()
     for run in runs:
         total.topics += run.topics
@@ -500,12 +396,7 @@ def aggregate(runs: list[GenerationMetrics]) -> dict:
 
 
 def blocked_reasons(results: list[QuizGenerationResult]) -> dict[str, int]:
-    """Why quizzes were not generated, by kind.
-
-    Kept separate from the generation metrics because this is the number a
-    course team acts on: it says which courses need more material rather than
-    which need a better generator.
-    """
+    """Why quizzes were not generated, by kind."""
     counts: dict[str, int] = {}
     for outcome in results:
         if outcome.status in {GenerationStatus.GENERATED, GenerationStatus.PARTIAL}:

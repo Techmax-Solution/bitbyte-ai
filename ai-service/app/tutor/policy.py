@@ -1,17 +1,4 @@
-"""Pedagogy policy.
-
-Every number the tutor teaches by, in one place, under a version.
-
-The same argument as `planning/policy.py`, and it applies harder here. Whether
-a wrong answer earns a hint or a worked step, how many words a step may run to,
-how much a correct answer after two hints is worth - these are guesses about
-how people learn, made before watching anybody learn. They will be wrong, they
-will be changed, and a session generated under the old numbers has to stay
-explainable rather than being reinterpreted under the new ones.
-
-`PEDAGOGY_VERSION` in `schemas.py` is bumped whenever a value here changes
-output, and it is stored on every plan and every completion.
-"""
+"""Pedagogy policy."""
 
 from __future__ import annotations
 
@@ -31,18 +18,7 @@ from app.tutor.schemas import (
 
 @dataclass(frozen=True)
 class ConcisionPolicy:
-    """How long a step may be.
-
-    The caps are the whole point of the phase. Given no limit a model writes an
-    essay, the student scrolls, and nothing is learned that could not have been
-    learned from the slides. A step explains one thing and then asks for
-    something back.
-
-    `hard_cap_words` is where generated text is truncated at a sentence
-    boundary and flagged, rather than shown in full. Truncation is ugly; a
-    thousand-word "step" is worse, and the flag makes the failure visible in
-    metrics instead of only to the student.
-    """
+    """How long a step may be."""
 
     default_words: int = 90
     hard_cap_words: int = 220
@@ -72,12 +48,7 @@ class ConcisionPolicy:
 
 @dataclass(frozen=True)
 class TimingPolicy:
-    """How long each kind of step is assumed to take.
-
-    Minutes, deliberately small. These are what the plan is fitted to, so an
-    optimistic number here produces a lesson the student cannot finish in the
-    slot Phase 4 gave them.
-    """
+    """How long each kind of step is assumed to take."""
 
     per_step_minutes: dict[str, int] = field(
         default_factory=lambda: {
@@ -98,11 +69,9 @@ class TimingPolicy:
         }
     )
 
-    # Below this, there is no room for a lesson with an interaction in it, and
-    # the honest answer is a single explanation plus one check.
+    # Below this the honest answer is one explanation plus one check.
     minimum_session_minutes: int = 5
-    # A session longer than this is two sessions. The planner should not be
-    # producing them, and honouring one would mean a lesson nobody finishes.
+    # Longer than this is two sessions; honouring one means nobody finishes.
     maximum_session_minutes: int = 45
 
     def minutes_for(self, step_type: StepType) -> int:
@@ -111,30 +80,19 @@ class TimingPolicy:
 
 @dataclass(frozen=True)
 class HintPolicy:
-    """How help escalates.
+    """How help escalates."""
 
-    The ladder exists because revealing the answer to a first wrong attempt
-    teaches nothing and is the single easiest way to build an answer machine.
-    It also exists because refusing to ever reveal it is cruelty dressed as
-    pedagogy: after `maximum_attempts` the student gets the explanation.
-    """
-
-    # Escalate one rung per failed attempt, so attempt 2 gets a directional
-    # hint and attempt 5 gets the explanation.
+    # One rung per failed attempt: attempt 2 gets a hint, attempt 5 the explanation.
     escalate_per_attempt: int = 1
     maximum_attempts: int = 4
-    # The rung at which a wrong answer stops being retried and the session
-    # moves on with the concept explained.
+    # Where retrying stops and the session moves on with the concept explained.
     reveal_at: HintLevel = HintLevel.FULL_EXPLANATION
 
-    # Two wrong attempts showing the same misconception is a pattern; one is an
-    # accident. Repair fires on the pattern.
+    # Two is a pattern, one is an accident. Repair fires on the pattern.
     misconception_repeats_before_repair: int = 2
-    # A third failure after repair is a signal about the foundation rather than
-    # about this topic, so a prerequisite check is recommended.
+    # A third failure is about the foundation, so a prerequisite check follows.
     failures_before_prerequisite_check: int = 3
-    # Below this, a distractor match is not confident enough to name a
-    # misconception. An invented diagnosis is worse than none.
+    # An invented diagnosis is worse than none.
     minimum_misconception_confidence: float = 0.5
 
     def level_for_attempt(self, attempt: int) -> HintLevel:
@@ -145,20 +103,12 @@ class HintPolicy:
 
 @dataclass(frozen=True)
 class EvidencePolicy:
-    """What an observation is worth.
+    """What an observation is worth."""
 
-    Phase 5 classifies; Phase 8 concludes. The classification still matters,
-    because the difference between "read the page" and "predicted the output
-    unaided" is the difference between activity and learning, and a consumer
-    that cannot see it will treat scrolling as progress.
-    """
-
-    # Passive activity. Recorded so a session can be reconstructed, worth
-    # nothing as evidence about the student.
+    # Recorded so a session can be reconstructed, worth nothing as evidence.
     passive_strength: EvidenceStrength = EvidenceStrength.NONE
 
-    # Recognition is easier than production, so a multiple-choice hit is worth
-    # less than an explanation in the student's own words.
+    # Recognition is easier than production, so a hit is worth less than words.
     recognition_types: frozenset[InteractionType] = frozenset(
         {
             InteractionType.MULTIPLE_CHOICE,
@@ -187,19 +137,14 @@ class EvidencePolicy:
         hint_level: HintLevel,
         source_quality: str = "high",
     ) -> EvidenceStrength:
-        """How much one interaction is worth as evidence.
-
-        Four things pull the value down and none of them pushes it above
-        STRONG, because one answer is never mastery however well it went.
-        """
+        """How much one interaction is worth as evidence."""
         if evidence_type is LearningEvidenceType.STEP_VIEWED:
             return self.passive_strength
         undecidable = {CorrectnessState.NOT_ANSWERED, CorrectnessState.UNCLEAR}
         if correctness is None or correctness in undecidable:
             return EvidenceStrength.NONE
         if correctness is CorrectnessState.INCORRECT:
-            # A wrong answer is real evidence - it is why misconception repair
-            # exists - but it is evidence of a gap, not a graded outcome.
+            # Real evidence of a gap, not a graded outcome.
             return EvidenceStrength.WEAK
 
         produced = interaction_type in self.production_types
@@ -213,8 +158,7 @@ class EvidencePolicy:
         elif hint_level >= HintLevel.DIRECTIONAL and base is EvidenceStrength.STRONG:
             base = EvidenceStrength.MODERATE
 
-        # Text the extractor read badly cannot back a strong claim about
-        # whether the student understood it.
+        # Badly-read text cannot back a strong claim about understanding.
         if source_quality in {"low", "unusable"} and base is EvidenceStrength.STRONG:
             base = EvidenceStrength.MODERATE
         return base
@@ -222,12 +166,7 @@ class EvidencePolicy:
 
 @dataclass(frozen=True)
 class MemoryPolicy:
-    """How much conversation travels with a request.
-
-    Sending the whole transcript every turn costs money linearly in session
-    length and buys almost nothing: the useful context is the last few
-    exchanges plus the lesson state, which is structured and small.
-    """
+    """How much conversation travels with a request."""
 
     recent_turns: int = 6
     summary_after_turns: int = 10
@@ -236,15 +175,7 @@ class MemoryPolicy:
 
 @dataclass(frozen=True)
 class SessionTemplate:
-    """The step sequence for one kind of session, longest form first.
-
-    Trimming a long template down to a budget is safer than growing a short one
-    up: the full sequence is the pedagogically complete one, and what a short
-    slot loses is stated here rather than improvised.
-
-    `essential` steps survive every trim. A session with no goal and no
-    interaction is a page of text, which is the thing this phase replaces.
-    """
+    """The step sequence for one kind of session, longest form first."""
 
     session_type: SessionType
     steps: tuple[StepType, ...]
@@ -375,10 +306,5 @@ class PedagogyPolicy:
 
 @lru_cache
 def get_policy() -> PedagogyPolicy:
-    """The policy in force.
-
-    Cached because it is a constant at runtime, and a function because a later
-    phase will want per-course or per-student variants without every caller
-    changing.
-    """
+    """The policy in force."""
     return PedagogyPolicy()

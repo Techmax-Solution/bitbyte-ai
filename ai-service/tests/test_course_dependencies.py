@@ -1,10 +1,4 @@
-"""Prerequisite proposals.
-
-Direction is what these tests mostly protect. An edge pointing the wrong way
-sends a student to learn things in the wrong order, which is worse than an edge
-that was never proposed, so a phrasing the cues cannot place confidently must
-produce nothing rather than a guess.
-"""
+"""Prerequisite proposals."""
 
 from uuid import uuid4
 
@@ -180,11 +174,7 @@ def test_order_plus_a_back_reference_is_a_structural_edge() -> None:
 
 
 def test_order_on_its_own_is_not_evidence() -> None:
-    """A document can be arranged any way at all.
-
-    Without the later topic naming the earlier one, sequence says only that
-    someone had to put one page before the other.
-    """
+    """A document can be arranged any way at all."""
     first = make_unit("Adding two numbers.", sequence=0, heading="Addition")
     second = make_unit("Taking numbers away.", sequence=1, heading="Subtraction")
     candidates = [topic("Addition", [first]), topic("Subtraction", [second])]
@@ -254,11 +244,7 @@ def test_a_cycle_is_found_and_reported_as_a_path() -> None:
 
 
 def test_a_cycle_is_broken_at_its_weakest_link_and_the_repair_is_declared() -> None:
-    """A loop means a study plan with no starting point.
-
-    Dropping the least-supported edge is the least destructive repair, and
-    saying so is what stops it being a quiet rewrite of what the material said.
-    """
+    """A loop means a study plan with no starting point."""
     kept, issues = validate_graph(
         [
             edge("A", "B", confidence=0.9),

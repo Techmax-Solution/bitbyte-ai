@@ -1,18 +1,4 @@
-"""Planning endpoints.
-
-Internal only: Laravel calls these, the frontend never does.
-
-Everything here is a proposal. The service holds no canonical planning state —
-availability, missions, completions and reschedules all belong to Laravel, and
-the whole snapshot arrives in the request. That keeps one planner working from
-one set of facts rather than two copies that drift.
-
-`/plan` is the main operation and returns all three planning levels at once:
-roadmaps per course, how the week divides, and today's mission. `/mission`
-answers the narrower question when only today is wanted, and `/explain` exists
-so a student tapping "why this?" gets the actual factors rather than a
-regenerated justification.
-"""
+"""Planning endpoints."""
 
 from datetime import date
 from uuid import UUID
@@ -41,12 +27,7 @@ router = APIRouter(prefix="/planning", tags=["planning"])
 
 
 class PlanRequest(BaseModel):
-    """Ask for a full plan.
-
-    `snapshot` carries everything Laravel owns. Sending it each time is
-    deliberate: a planner working from its own stale mirror of someone's
-    timetable produces confident plans for a week that no longer exists.
-    """
+    """Ask for a full plan."""
 
     snapshot: PlanningSnapshot
     correlation_id: str | None = None
@@ -98,12 +79,7 @@ class DiffResponse(BaseModel):
 
 
 class ExplainResponse(BaseModel):
-    """Product-level decision factors.
-
-    Reason codes and the contexts behind them. Never internal scores or
-    weights: those are how the decision was reached, and only what it was
-    reached from is the student's business.
-    """
+    """Product-level decision factors."""
 
     summary: str
     reason_codes: list[str]
@@ -112,13 +88,7 @@ class ExplainResponse(BaseModel):
 
 @router.post("/plan", dependencies=[Depends(require_internal_auth)])
 async def plan_student(request: PlanRequest) -> PlanResponse:
-    """Roadmaps, weekly allocation and today's mission, in one call.
-
-    A student with no stated availability gets a plan carrying
-    `availability_required` rather than an error. Not having answered that
-    question yet is an ordinary state, and inventing capacity to paper over it
-    would mean inventing homework.
-    """
+    """Roadmaps, weekly allocation and today's mission, in one call."""
     return PlanResponse(plan=build_plan(request.snapshot))
 
 
@@ -133,12 +103,7 @@ async def todays_mission(request: MissionRequest) -> MissionResponse:
 
 @router.post("/recover", dependencies=[Depends(require_internal_auth)])
 async def recover_session(request: RecoveryRequest) -> RecoveryResponse:
-    """What survives a missed or half-finished session.
-
-    Completed activities stay completed, and nothing accumulates: only what
-    fits the next session carries forward, and the rest is reported as deferred
-    rather than stacked into a day nobody could work through.
-    """
+    """What survives a missed or half-finished session."""
     unfinished = remaining_after_partial(
         request.mission, set(request.completed_activity_uuids)
     )

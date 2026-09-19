@@ -1,8 +1,4 @@
-"""Integration tests for RedisJobStore.
-
-Skipped automatically when Redis is unreachable, so the suite stays green
-without Docker. Run `docker compose up -d redis` to exercise them.
-"""
+"""Integration tests for RedisJobStore."""
 
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -110,11 +106,7 @@ def test_queue_is_fifo(store: RedisJobStore) -> None:
 
 
 def test_unreadable_record_is_dropped_not_crashed(store: RedisJobStore) -> None:
-    """A record from an older schema must not crash the worker.
-
-    Regression test: adding a required field made every queued job unreadable,
-    and the worker died on claim instead of skipping the record.
-    """
+    """A record from an older schema must not crash the worker."""
     job_uuid = uuid4()
     store._redis.set(store._key(job_uuid), '{"job_uuid": "not-a-valid-job"}')
 

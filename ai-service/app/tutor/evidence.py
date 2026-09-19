@@ -1,32 +1,4 @@
-"""Evidence for a lesson.
-
-The gate between "a topic was planned" and "a lesson may be taught".
-
-Nothing here re-implements retrieval or evidence resolution. Phase 2 already
-decides whether uploaded material can support a claim, and it decides it from
-measurable properties of the text rather than from a model's impression, which
-is what makes the answer stable and free. This module asks that question on the
-tutor's behalf and translates the verdict into what the session should do.
-
-The translation is where the product lives. The resolver distinguishes six
-support states; a tutor that collapsed them into "enough" and "not enough"
-would lose the three distinctions the whole product rests on:
-
-- **absent** - the course does not cover this. Say so.
-- **in scope, not taught** - the syllabus lists it and no material teaches it.
-  A different sentence, because the student's next action is different: they
-  are missing a file, not studying the wrong course.
-- **mention only** - the words appear on a slide and nothing explains them.
-  Generating a confident lesson from a bullet point is the failure mode this
-  product exists to prevent.
-
-Two queries are used and they are not the same query. Retrieval is asked
-broadly, with the topic's concepts included, because recall costs nothing here.
-The resolver is asked precisely - "Explain X" - because it judges whether the
-request can be answered, and padding that request with adjacent vocabulary
-would dilute the term coverage it measures and turn a genuine gap into an
-apparent partial answer.
-"""
+"""Evidence for a lesson."""
 
 from __future__ import annotations
 
@@ -55,17 +27,13 @@ from app.tutor.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# Enough context for a short lesson without paying to rank material the step
-# caps will never let it use.
+# Enough for a short lesson without ranking material the caps will not use.
 DEFAULT_TOP_K = 8
 
-# Sources shown with any one step. More than this is a citation list, not a
-# lesson, and the frontend discloses the rest progressively.
+# More than this is a citation list, not a lesson; the rest discloses later.
 MAX_STEP_CITATIONS = 3
 
-# Support states a lesson may be built on. CONFLICTING is included
-# deliberately: disagreement between a lecturer's slide and a student's note is
-# teachable material, provided the disagreement is shown rather than resolved.
+# CONFLICTING is included: disagreement is teachable if shown, not resolved.
 _TEACHABLE = frozenset(
     {
         SupportStatus.FULLY_SUPPORTED,
@@ -83,8 +51,7 @@ _BLOCKED_REASONS: dict[ReasonCode, BlockedReason] = {
     ReasonCode.SOURCES_DISAGREE: BlockedReason.SOURCES_DISAGREE,
 }
 
-# What the student can do about each kind of gap. Ordered by how likely it is
-# to actually help, because a list of four options is a list nobody reads.
+# Ordered by what actually helps: a list of four options is one nobody reads.
 _RECOVERY: dict[BlockedReason, tuple[RecoveryAction, ...]] = {
     BlockedReason.NO_MATERIAL: (
         RecoveryAction.ADD_MATERIAL,
@@ -112,12 +79,7 @@ _RECOVERY: dict[BlockedReason, tuple[RecoveryAction, ...]] = {
 
 @dataclass
 class TopicEvidence:
-    """What the course can currently teach about one topic.
-
-    Carries the retrieval results alongside the verdict so no part of the tutor
-    has to search again, and so a citation can only ever name a chunk that was
-    actually judged.
-    """
+    """What the course can currently teach about one topic."""
 
     assessment: EvidenceAssessment
     results: list[SearchResult]
@@ -126,10 +88,8 @@ class TopicEvidence:
     retrieved_count: int = 0
     source_snapshot: str = ""
     warnings: list[str] = field(default_factory=list)
-    # Pages about this topic that were read too badly to teach from, and so are
-    # not in `supporting`. The lesson is built without them, which is correct -
-    # and the student should still be told a page was left out, because the
-    # coverage they are getting is thinner than the coverage they uploaded.
+    # Left out of the lesson, correctly - and the student is still told, because
+    # the coverage they get is thinner than the coverage they uploaded.
     skipped_low_confidence: list[SearchResult] = field(default_factory=list)
 
     @property
@@ -155,13 +115,7 @@ class TopicEvidence:
 
     @property
     def is_low_confidence(self) -> bool:
-        """Whether a badly-read page is among the sources a claim rests on.
-
-        Reachable when sources disagree, because a conflict is reported with
-        every source in it rather than with the unreliable ones quietly
-        dropped: a student cannot judge a disagreement they are only shown half
-        of.
-        """
+        """Whether a badly-read page is among the sources a claim rests on."""
         return any(r.is_low_confidence for r in self.assessment.supporting)
 
     @property
@@ -171,14 +125,7 @@ class TopicEvidence:
 
     @property
     def confidence(self) -> float:
-        """How confident generated content may be.
-
-        Capped rather than reported, because the number becomes a claim the
-        student sees. A lesson built partly on text the extractor was unsure
-        of, or on sources that disagree, must not present itself as settled -
-        and one built while a relevant page was skipped is working from less
-        than the student uploaded.
-        """
+        """How confident generated content may be."""
         base = self.assessment.confidence
         if self.is_low_confidence:
             base = min(base, 0.5)
@@ -202,12 +149,7 @@ class TopicEvidence:
 
     @property
     def source_quality(self) -> str:
-        """The weakest reliability among the sources a claim rests on.
-
-        The weakest rather than the mean: an explanation is only as defensible
-        as the worst page it draws on, and averaging hides exactly the page
-        somebody will complain about.
-        """
+        """The weakest reliability among the sources a claim rests on."""
         order = {"unusable": 0, "low": 1, "medium": 2, "high": 3}
         supporting = self.assessment.supporting
         if not supporting:
@@ -218,12 +160,7 @@ class TopicEvidence:
 
 
 def build_retrieval_query(topic: ConfirmedTopicContext) -> str:
-    """The broad query, for recall.
-
-    Concepts from the confirmed map are included because they are the
-    lecturer's own vocabulary for the topic and often match the material's
-    wording better than the topic title does.
-    """
+    """The broad query, for recall."""
     parts = [topic.title]
     parts.extend(topic.important_concepts[:4])
     parts.extend(topic.learning_objectives[:1])
@@ -231,13 +168,7 @@ def build_retrieval_query(topic: ConfirmedTopicContext) -> str:
 
 
 def build_resolver_query(topic_title: str) -> str:
-    """The precise question, for judging sufficiency.
-
-    Phrased as a request to teach, which is what a lesson is. The resolver
-    treats instructional intent as needing explanatory evidence rather than a
-    passing reference, and that distinction is the whole reason a slide reading
-    "Week 3: Multiplication" does not become a lesson.
-    """
+    """The precise question, for judging sufficiency."""
     return f"Explain {topic_title}".strip()
 
 
@@ -247,17 +178,10 @@ def evidence_for(
     trace_id: str | None = None,
     source_snapshot: str = "",
 ) -> TopicEvidence:
-    """Judge an already-retrieved result set.
-
-    Separated from retrieval so the pedagogy can be tested against known
-    evidence without a database, and so a caller holding results from another
-    purpose does not have to search twice.
-    """
+    """Judge an already-retrieved result set."""
     assessment = resolve(resolver_query, results)
 
-    # Pages the resolver dropped for being unreadable. Found by asking which
-    # low-confidence results mention the query at all, so an unrelated bad scan
-    # elsewhere in the course does not put a caveat on every lesson.
+    # Found by which bad scans mention the query, so an unrelated one stays quiet.
     terms = query_terms(resolver_query)
     supporting_ids = {r.chunk_uuid for r in assessment.supporting}
     skipped = [
@@ -304,11 +228,7 @@ def gather_topic_evidence(
     top_k: int = DEFAULT_TOP_K,
     trace_id: str | None = None,
 ) -> TopicEvidence:
-    """Retrieve and judge the material for one topic.
-
-    Course scope is applied in SQL by the Phase 2 filters, so material from
-    another course cannot reach the ranking stage, let alone a lesson.
-    """
+    """Retrieve and judge the material for one topic."""
     filters = SearchFilters(course_uuid=course_uuid)
     results = search(session, build_retrieval_query(topic), filters, top_k)
     return evidence_for(
@@ -323,12 +243,7 @@ def gather_question_evidence(
     top_k: int = DEFAULT_TOP_K,
     trace_id: str | None = None,
 ) -> TopicEvidence:
-    """Retrieve and judge the material for a student's own question.
-
-    The question is used verbatim for both retrieval and resolution. Rewriting
-    it into a "better" query would change what counts as supporting evidence
-    for a question the student did not ask.
-    """
+    """Retrieve and judge the material for a student's own question."""
     filters = SearchFilters(course_uuid=course_uuid)
     results = search(session, question, filters, top_k)
     return evidence_for(question, results, trace_id=trace_id)
@@ -339,12 +254,7 @@ def blocked_outcome(
     topic_title: str = "",
     allow_supplementary: bool = False,
 ) -> InsufficientEvidenceOutcome | None:
-    """Why no lesson can be taught, or None when one can.
-
-    The message is the resolver's own explanation rather than a rewrite of it,
-    so the wording a student sees stays consistent with what Phase 2 decided
-    and does not drift into a softer claim.
-    """
+    """Why no lesson can be taught, or None when one can."""
     if evidence.is_teachable:
         return None
 
@@ -352,9 +262,7 @@ def blocked_outcome(
     reason = _BLOCKED_REASONS.get(assessment.reason_code, BlockedReason.NO_MATERIAL)
     actions = list(_RECOVERY.get(reason, (RecoveryAction.ADD_MATERIAL,)))
 
-    # Offered only where the student has already opted in. Suggesting it
-    # unprompted turns "we cannot teach this from your course" into an advert
-    # for guessing, which is the wrong lesson to teach about evidence.
+    # Unprompted, it turns "we cannot teach this" into an advert for guessing.
     if allow_supplementary and RecoveryAction.USE_SUPPLEMENTARY not in actions:
         actions.append(RecoveryAction.USE_SUPPLEMENTARY)
 
@@ -394,13 +302,7 @@ def blocked_outcome(
 
 
 def supported_terms(results: list[SearchResult]) -> set[str]:
-    """Every topical term the sources actually contain.
-
-    Used to check that a generated practice example stays inside the concepts
-    the course teaches. An example about fractions, produced from a source that
-    only covers whole-number multiplication, introduces a concept the student
-    has no grounding in and no way to check.
-    """
+    """Every topical term the sources actually contain."""
     terms: set[str] = set()
     for result in results:
         terms.update(query_terms(result.text))

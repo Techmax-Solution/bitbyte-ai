@@ -1,9 +1,4 @@
-"""Pipeline tests: a real file through the real job queue into source units.
-
-Source units are the faithful record of the document; retrieval chunks are
-derived from them. The boundary matters: a chunking change must never require
-re-reading the original file.
-"""
+"""Pipeline tests: a real file through the real job queue into source units."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -64,12 +59,7 @@ def process(path: Path, material_type: MaterialType):
 
 
 def test_extraction_adds_nothing_the_document_does_not_contain() -> None:
-    """Phase 1 records what the document says, never what a model knows.
-
-    A slide teaching addition with one example must not acquire subtraction,
-    multiplication or division. Those are inference and belong to Course
-    Intelligence, labelled there as inference.
-    """
+    """Phase 1 records what the document says, never what a model knows."""
     units, _ = process(PDFS / "arithmetic_minimal.pdf", MaterialType.PDF)
     text = " ".join(u.normalized_text for u in units).lower()
 
@@ -358,13 +348,7 @@ def test_every_format_produces_traceable_source_units() -> None:
 
 
 def test_the_declared_material_role_survives_extraction() -> None:
-    """A syllabus uploaded as a PDF must stay a syllabus.
-
-    Every extractor reports the format it just parsed, so a course outline came
-    back labelled `pdf` and the role was lost. Scope evidence then became
-    indistinguishable from teaching material, which collapses the distinction
-    the course map is built on.
-    """
+    """A syllabus uploaded as a PDF must stay a syllabus."""
     units, document = process_material(
         data=(PDFS / "arithmetic_heading.pdf").read_bytes(),
         material_type=MaterialType.COURSE_OUTLINE,
@@ -388,11 +372,7 @@ def test_past_questions_keep_their_role_too() -> None:
 
 
 def test_locators_still_follow_the_file_format_not_the_role() -> None:
-    """Role and format are different things; only format decides addressing.
-
-    A deck uploaded as a syllabus is still addressed by slide, because that is
-    what a reader can actually turn to.
-    """
+    """Role and format are different things; only format decides addressing."""
     units, _ = process(DECKS / "week_05_slides.pptx", MaterialType.PPTX)
     outline_units, _ = process_material(
         data=(DECKS / "week_05_slides.pptx").read_bytes(),
@@ -407,13 +387,7 @@ def test_locators_still_follow_the_file_format_not_the_role() -> None:
 
 
 def test_a_syllabus_is_readable_in_any_format() -> None:
-    """Lecturers publish outlines as Word files and decks, not only PDFs.
-
-    Extractor choice used to follow the declared type, so every non-PDF
-    syllabus was handed to the PDF extractor and died with `corrupt_pdf`. The
-    outline is the scope anchor for the whole course map, so losing it loses
-    the distinction between what a course covers and what it teaches.
-    """
+    """Lecturers publish outlines as Word files and decks, not only PDFs."""
     cases = [
         PDFS / "arithmetic_heading.pdf",
         DOCS / "lecture_notes.docx",

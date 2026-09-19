@@ -210,11 +210,7 @@ def test_worker_processes_multiple_jobs(store: InMemoryJobStore) -> None:
 
 
 def test_handler_receives_its_payload(store: InMemoryJobStore) -> None:
-    """The payload Laravel submits must reach the handler.
-
-    Regression test: JobStatus originally dropped `payload`, so every handler
-    saw an empty input and failed at runtime while the suite stayed green.
-    """
+    """The payload Laravel submits must reach the handler."""
     seen = {}
 
     @register_handler(JobType.DOCUMENT_PROCESSING)

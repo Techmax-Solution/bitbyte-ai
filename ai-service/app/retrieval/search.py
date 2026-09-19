@@ -1,21 +1,4 @@
-"""Hybrid retrieval.
-
-Combines semantic and lexical search, because neither alone is sufficient for
-course material:
-
-- **Vector search** finds "how do I combine two tables?" in a lecture that says
-  "join operations merge relations", where no words are shared.
-- **Lexical search** finds `SELECT`, `O(n^2)`, a course code or a lecturer's
-  particular phrasing, where the exact token is the point and an embedding
-  blurs it.
-
-Results are merged with Reciprocal Rank Fusion. RRF is used rather than a
-weighted score blend because vector distances and text-rank scores are not on
-comparable scales; fusing by *rank* avoids inventing a conversion between them.
-
-Course scope is applied in SQL, before ranking. It is never a post-filter: a
-vector from another course must not be able to reach the ranking stage at all.
-"""
+"""Hybrid retrieval."""
 
 from __future__ import annotations
 
@@ -36,31 +19,24 @@ from app.retrieval.models import ChunkStatus, RetrievalChunk
 
 logger = structlog.get_logger(__name__)
 
-# RRF constant. 60 is the value from the original paper and is deliberately
-# large relative to typical result counts: it flattens the contribution of rank
-# position so a result ranked first in one retriever cannot dominate outright.
+# 60, from the original paper. Large relative to result counts, so a result
+# ranked first in one retriever cannot dominate outright.
 RRF_K = 60
 
-# Candidates pulled from each retriever before fusion. Wider than the final
-# top_k so a result ranked poorly by one method can still surface via the other.
+# Wider than top_k, so a result ranked poorly by one method still surfaces.
 CANDIDATE_MULTIPLIER = 4
 
 
 @dataclass
 class SearchFilters:
-    """Constraints applied before ranking.
-
-    `course_uuid` is required by construction rather than optional, because an
-    unscoped search is never a legitimate request in this product.
-    """
+    """Constraints applied before ranking."""
 
     course_uuid: UUID
     material_uuids: list[UUID] | None = None
     material_types: list[str] | None = None
     provenance_types: list[str] | None = None
     min_reliability: str | None = None
-    # Excludes text that was read badly. Used when an answer must be defensible,
-    # not merely plausible.
+    # For answers that must be defensible, not merely plausible.
     assessment_safe_only: bool = False
 
 
@@ -93,11 +69,7 @@ class SearchResult:
     metadata: dict[str, object] = field(default_factory=dict)
 
     def citation(self) -> str:
-        """Truthful pointer into the source.
-
-        Reports every locator the chunk drew on, and falls back to the heading
-        path where the format has no pages rather than inventing one.
-        """
+        """Truthful pointer into the source."""
         if self.locator_type == "section" or not self.locator_values:
             return self.heading_path or self.heading or "section"
         unit = "slide" if self.locator_type == "slide" else "page"
@@ -138,11 +110,7 @@ def _row_to_result(row, score: float) -> SearchResult:
 
 
 def _apply_filters(statement, filters: SearchFilters):
-    """Narrow a query to the requested scope.
-
-    Course scope and active status are applied unconditionally. Everything else
-    is optional refinement.
-    """
+    """Narrow a query to the requested scope."""
     statement = statement.where(
         RetrievalChunk.course_uuid == filters.course_uuid,
         RetrievalChunk.status == ChunkStatus.ACTIVE.value,
@@ -199,18 +167,12 @@ def lexical_search(
     filters: SearchFilters,
     limit: int,
 ) -> list[tuple[RetrievalChunk, float]]:
-    """Best chunks by full-text rank, within scope.
-
-    Uses websearch_to_tsquery so a student's natural phrasing is parsed safely:
-    it never raises on odd punctuation, unlike to_tsquery, and it accepts
-    quoted phrases.
-    """
+    """Best chunks by full-text rank, within scope."""
     if not query.strip():
         return []
 
-    # websearch_to_tsquery parses a student's natural phrasing safely: it never
-    # raises on odd punctuation, unlike to_tsquery, and understands quoted
-    # phrases. The query is bound as a parameter, never interpolated.
+    # Never raises on odd punctuation, unlike to_tsquery, and understands quoted
+    # phrases. Bound as a parameter, never interpolated.
     rank = func.ts_rank(
         RetrievalChunk.search_vector,
         func.websearch_to_tsquery("english", query),
@@ -237,13 +199,7 @@ def _fuse(
     vector_hits: list[tuple[RetrievalChunk, float]],
     lexical_hits: list[tuple[RetrievalChunk, float]],
 ) -> list[SearchResult]:
-    """Merge two ranked lists with Reciprocal Rank Fusion.
-
-    Each result scores 1/(k + rank) per list it appears in. A chunk found by
-    both retrievers therefore outranks one found strongly by only one, which is
-    the behaviour worth having: agreement between methods is the best available
-    signal that a chunk is genuinely relevant.
-    """
+    """Merge two ranked lists with Reciprocal Rank Fusion."""
     scores: dict[UUID, float] = {}
     ranks: dict[UUID, tuple[int | None, int | None]] = {}
     rows: dict[UUID, RetrievalChunk] = {}
@@ -268,13 +224,7 @@ def _fuse(
 
 
 def _diversify(results: list[SearchResult], limit: int) -> list[SearchResult]:
-    """Avoid returning several near-identical chunks from one place.
-
-    Caps how many results come from a single source unit, so overlapping chunks
-    from one paragraph cannot crowd out other evidence. The cap is not applied
-    when there is nothing else to return: forcing diversity would be worse than
-    admitting only one source supports the answer.
-    """
+    """Avoid returning several near-identical chunks from one place."""
     if len(results) <= limit:
         return results
 
@@ -309,12 +259,7 @@ def search(
     top_k: int = 8,
     provider: EmbeddingProvider | None = None,
 ) -> list[SearchResult]:
-    """Course-scoped hybrid retrieval.
-
-    Returns an empty list when nothing matches, which is a legitimate outcome
-    rather than an error: the evidence resolver treats it as insufficient
-    evidence.
-    """
+    """Course-scoped hybrid retrieval."""
     started = time.perf_counter()
     provider = provider or get_embedding_provider()
     candidate_limit = max(top_k * CANDIDATE_MULTIPLIER, top_k)
@@ -324,8 +269,7 @@ def search(
         query_vector = provider.embed([_normalise_query(query)]).vectors[0]
         vector_hits = vector_search(session, query_vector, filters, candidate_limit)
     except (EmbeddingUnavailable, IndexError) as exc:
-        # Lexical search alone is degraded but still useful, so a provider
-        # outage narrows recall rather than failing the request.
+        # A provider outage narrows recall rather than failing the request.
         logger.warning("retrieval.vector_unavailable", reason=str(exc))
 
     lexical_hits = lexical_search(session, query, filters, candidate_limit)
@@ -344,10 +288,5 @@ def search(
 
 
 def _normalise_query(query: str) -> str:
-    """Safe query cleanup.
-
-    Whitespace only. The student's question is never rewritten into a different
-    question, and no model expands it with assumed concepts, because either
-    would change what counts as supporting evidence.
-    """
+    """Safe query cleanup."""
     return " ".join(query.split())

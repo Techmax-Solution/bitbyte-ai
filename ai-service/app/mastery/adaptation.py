@@ -1,25 +1,4 @@
-"""What the evidence suggests should happen next.
-
-Phase 8 produces signals. Phase 4 produces plans. The boundary between those two
-sentences is the most important thing in this module, and it is not a stylistic
-preference: there is exactly one planning engine in this product, it already
-knows the student's available time, their other courses, their assessment dates
-and what they missed last week, and none of that is visible from here.
-
-So nothing in this file builds a mission, orders work, or decides how long
-anything takes. It says "this topic has a recurring misunderstanding and the
-evidence suggests repair work" and stops. Phase 4 decides whether there is room
-for it today.
-
-The signals are also deliberately not a ranking of topics. Urgency is attached
-per signal so a planner choosing between them under a fixed budget has something
-to sort by, but the choice is the planner's.
-
-One shape worth naming because it is common and easy to get wrong: **good score,
-thin evidence.** A student with two correct hard answers looks impressive and
-has demonstrated very little. The right response is to ask for more evidence,
-not to re-teach something they may already know perfectly well.
-"""
+"""What the evidence suggests should happen next."""
 
 from __future__ import annotations
 
@@ -51,14 +30,7 @@ def _prerequisite_signal(
     prerequisite_evidence: dict[UUID, str],
     policy: MasteryPolicy,
 ) -> AdaptationSignal | None:
-    """Point at a weak prerequisite rather than at the topic that exposed it.
-
-    A student struggling with Normalization while also weak on Functional
-    Dependencies is not helped by more Normalization practice. The signal names
-    the prerequisite, and its urgency is scaled by how confident the course map
-    is about the dependency: an AI-inferred edge should move a plan less than a
-    prerequisite the lecturer stated, because it might simply be wrong.
-    """
+    """Point at a weak prerequisite rather than at the topic that exposed it."""
     rules = policy.adaptation
     weakest: tuple[float, UUID, str] | None = None
 
@@ -97,22 +69,14 @@ def for_topic(
     source_coverage_status: str = "adequate",
     policy: MasteryPolicy | None = None,
 ) -> list[AdaptationSignal]:
-    """What the evidence for one topic suggests.
-
-    Several signals may apply at once and all of them are returned. Collapsing
-    to a single "next action" would throw away the fact that a topic can need
-    both misconception repair and broader evidence, and would make Phase 4
-    choose from a menu of one.
-    """
+    """What the evidence for one topic suggests."""
     active = policy or get_policy()
     moment = now or utcnow()
     rules = active.adaptation
     summary = snapshot.evidence_summary
     signals: list[AdaptationSignal] = []
 
-    # Nothing can be practised into existence if the course material does not
-    # explain the topic. This outranks everything else: the answer is more
-    # material, not more work.
+    # Outranks everything else: the answer is more material, not more work.
     if source_coverage_status in {"missing", "insufficient", "none"}:
         signals.append(
             AdaptationSignal(
@@ -126,8 +90,7 @@ def for_topic(
 
     score = snapshot.internal_score
 
-    # Cold start. The planner's course sequence decides what happens next, not
-    # an assumption that an unassessed topic is a weak one.
+    # Cold start: the course sequence decides, not an assumption of weakness.
     if snapshot.state is MasteryState.NOT_ENOUGH_EVIDENCE:
         signals.append(
             AdaptationSignal(
@@ -156,8 +119,7 @@ def for_topic(
         )
 
     if score is not None and score <= rules.foundation_score_ceiling:
-        # Weak enough that more testing would mostly confirm what is already
-        # known. Teach it.
+        # More testing would mostly confirm what is already known. Teach it.
         signals.append(
             AdaptationSignal(
                 signal_type=SignalType.TEACH_FOUNDATION,
@@ -186,8 +148,7 @@ def for_topic(
             )
         )
 
-    # Good score, thin evidence. The distinction that stops the product
-    # re-teaching a student who already knows the material.
+    # Stops the product re-teaching a student who already knows the material.
     thin = (
         snapshot.confidence is Confidence.LOW
         or summary.valid_events < active.gates.secure_minimum_events
@@ -203,8 +164,7 @@ def for_topic(
             )
         )
 
-    # Strong recall with nothing applied. A specific, common shape that deserves
-    # its own response rather than being read as general weakness.
+    # A specific, common shape, not general weakness.
     if (
         score is not None
         and score >= rules.transfer_practice_recall_floor
@@ -233,8 +193,7 @@ def for_topic(
             )
         )
 
-    # Retention. A topic-level recommendation only: Phase 6 owns the card
-    # schedule and this must not try to replace it.
+    # Topic-level only: Phase 6 owns the card schedule.
     since_success = days_since(snapshot.last_success_at, moment)
     if (
         since_success is not None
@@ -258,8 +217,7 @@ def for_topic(
             )
         )
 
-    # Well evidenced. Less of it - never none of it, because Secure and Strong
-    # are statements about now and both decay without retrieval.
+    # Less of it, never none: Secure and Strong both decay without retrieval.
     if score is not None and score >= rules.deprioritize_score_floor and (
         snapshot.state is MasteryState.STRONG
     ):
@@ -314,14 +272,7 @@ def planner_feedback(
     snapshot: TopicMasterySnapshot,
     signals: Sequence[AdaptationSignal],
 ) -> dict:
-    """The structured topic state Phase 4 consumes.
-
-    Deliberately a plain mapping of the fields the planner's `TopicSnapshot`
-    already declares, plus the signals. Phase 4 was built to accept
-    `mastery_state` and `mastery_confidence` before Phase 8 existed, so this
-    fills in fields that are already there rather than asking the planner to
-    learn a new shape.
-    """
+    """The structured topic state Phase 4 consumes."""
     return {
         "topic_uuid": str(snapshot.topic_uuid),
         "mastery_state": snapshot.state.value,
@@ -357,11 +308,7 @@ def planner_feedback(
 
 
 def _confidence_number(confidence: Confidence) -> float:
-    """Phase 4's `mastery_confidence` is a float; this is the agreed mapping.
-
-    Kept as a named function rather than inlined so the two phases cannot drift
-    to different numbers for the same word.
-    """
+    """Phase 4's `mastery_confidence` is a float; this is the agreed mapping."""
     return {Confidence.LOW: 0.25, Confidence.MEDIUM: 0.6, Confidence.HIGH: 0.9}[
         confidence
     ]
@@ -371,13 +318,7 @@ def should_replan(
     changes: Sequence,
     policy: MasteryPolicy | None = None,
 ) -> bool:
-    """Whether Phase 4 should be asked to look again.
-
-    One flashcard rated Easy must not rebuild a semester. Replanning is
-    expensive, visible, and unsettling when it happens for no reason a student
-    can perceive, so it waits for a change that actually altered a state, a
-    confidence band or a misconception.
-    """
+    """Whether Phase 4 should be asked to look again."""
     del policy
     triggering = {
         "state_changed",

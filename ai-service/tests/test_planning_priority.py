@@ -1,9 +1,4 @@
-"""What the planner chooses, and why.
-
-Capacity tests prove a mission fits. These prove it is worth doing: that
-urgency, prerequisites, coverage and the student's own wishes move the plan in
-the directions they should, and that nothing moves it further than it deserves.
-"""
+"""What the planner chooses, and why."""
 
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
@@ -98,12 +93,7 @@ def test_a_near_exam_outranks_a_distant_one() -> None:
 
 
 def test_a_weak_course_competes_with_a_slightly_nearer_strong_one() -> None:
-    """Proximity must not simply win.
-
-    The specification is explicit: a course with the nearest exam and good
-    coverage does not deserve every minute over one with a slightly later exam
-    and a real gap. Urgency saturates so coverage can decide between them.
-    """
+    """Proximity must not simply win."""
     covered_topic = topic(
         "Covered", coverage="strong", mastery_state=MasteryState.SECURE
     )
@@ -156,13 +146,7 @@ def test_one_course_cannot_take_the_whole_session() -> None:
 
 
 def test_a_topic_is_not_studied_before_the_one_it_depends_on() -> None:
-    """Foundations first, and only the foundation.
-
-    Offering both puts the advanced topic in tonight's session alongside the
-    thing it depends on, and ordering cannot save that: whichever comes second
-    was meant to come first for somebody. The blocked topic waits and returns
-    once its prerequisite is done.
-    """
+    """Foundations first, and only the foundation."""
     foundation = topic("Functional Dependencies", sequence=0)
     advanced = topic("Normalization", sequence=1)
     advanced.prerequisite_topic_uuids = [foundation.uuid]
@@ -189,11 +173,7 @@ def test_a_blocked_topic_returns_once_its_foundation_is_done() -> None:
 
 
 def test_a_blocked_topic_is_still_shown_on_the_roadmap() -> None:
-    """Held back from tonight is not the same as hidden.
-
-    The roadmap says it is coming and why it cannot happen yet, which is what
-    stops "not tonight" reading as "not on your course".
-    """
+    """Held back from tonight is not the same as hidden."""
     from app.planning.roadmap import build_roadmap
 
     foundation = topic("Functional Dependencies", sequence=0)
@@ -255,11 +235,7 @@ def test_an_inferred_dependency_moves_the_plan_less_than_a_stated_one() -> None:
 
 
 def test_a_topic_with_no_material_becomes_a_request_for_material() -> None:
-    """The line Phases 1 to 3 exist to hold.
-
-    Scheduling a lesson here would mean generating content with no source
-    behind it, in the one place the student is least able to notice.
-    """
+    """The line Phases 1 to 3 exist to hold."""
     uncovered = topic("Multiplication", coverage="missing")
     maths = course("Mathematics", [uncovered], exam_in_days=10)
     contexts = build_contexts(maths, MONDAY)
@@ -355,12 +331,7 @@ def test_a_long_neglected_course_rises_on_its_own_account() -> None:
 
 
 def test_a_brand_new_account_is_not_described_as_neglected() -> None:
-    """Never studied is not the same as left alone.
-
-    Firing starvation on every activity of a new account makes the reason code
-    mean nothing at exactly the moment a student is deciding whether to trust
-    the explanations.
-    """
+    """Never studied is not the same as left alone."""
     snap = snapshot([course(f"Course {i}", exam_in_days=15) for i in range(4)])
 
     mission = compose(snap, generate_candidates(snap, MONDAY), MONDAY)

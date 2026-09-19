@@ -1,12 +1,4 @@
-"""Coverage assessment.
-
-Coverage answers whether a topic can be *learned* from the uploaded material,
-which is a different question from whether it is on the course. These tests
-protect that separation, and the judgement that makes it work: teaching is
-measured by the kinds of explanation present, never by how much text there is.
-
-Pure functions over hand-built results, so none of this needs a database.
-"""
+"""Coverage assessment."""
 
 from uuid import UUID, uuid4
 
@@ -54,12 +46,7 @@ TAUGHT = "Multiplication is repeated addition. 4 x 3 = 4 + 4 + 4 = 12."
 
 
 def test_a_syllabus_alone_leaves_a_topic_uncovered() -> None:
-    """The mandatory outline case.
-
-    A syllabus proves a topic is on the course. It proves nothing about whether
-    the student can learn it, and counting it as coverage would mark every
-    declared topic as covered the moment it was declared.
-    """
+    """The mandatory outline case."""
     outline = result(
         "Arithmetic Operations - Multiplication",
         heading="Course Outline",
@@ -88,14 +75,7 @@ def test_scope_and_teaching_evidence_are_separated() -> None:
 
 
 def test_a_neighbouring_page_is_not_evidence_about_this_topic() -> None:
-    """Found by the database-backed test, invisible to hand-built results.
-
-    Retrieval ranks by similarity, so a query for Subtraction happily returns
-    the page teaching Addition. Counting that as evidence reported a syllabus
-    topic as mentioned when nothing in the materials names it, which is the
-    difference between telling a student to go and find material and letting
-    them believe they already have it.
-    """
+    """Found by the database-backed test, invisible to hand-built results."""
     addition = result(
         "Addition is combining two numbers. For example 1 + 1 = 2.",
         heading="Addition",
@@ -128,11 +108,7 @@ def test_a_week_heading_is_mention_only() -> None:
 
 
 def test_volume_alone_never_becomes_coverage() -> None:
-    """Fifty passing references still explain nothing.
-
-    The spec is explicit that a long document can be poorly covered while two
-    concise slides are adequate, so the measure cannot be word count.
-    """
+    """Fifty passing references still explain nothing."""
     padding = result("We will cover multiplication later. " * 30, heading="Plan")
 
     assessment = assess_coverage("multiplication", [padding])
@@ -142,12 +118,7 @@ def test_volume_alone_never_becomes_coverage() -> None:
 
 
 def test_a_short_definition_with_an_example_is_teachable() -> None:
-    """The mandatory explanatory case.
-
-    Eleven words, below the twenty-five the Phase 2 resolver requires before it
-    will call something an explanation. A definition plus a worked example
-    teaches the topic regardless of length.
-    """
+    """The mandatory explanatory case."""
     assessment = assess_coverage(
         "multiplication", [result(TAUGHT, heading="Multiplication")]
     )

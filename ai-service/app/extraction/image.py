@@ -1,19 +1,4 @@
-"""Image extraction.
-
-A photographed whiteboard or a scanned handout has no text layer at all, so
-unlike the document formats there is no native path: OCR is the only option.
-
-That makes confidence handling more important here than anywhere else. OCR text
-is a machine's reading of a picture, and a misread formula that enters a quiz
-question - cited to an image the student can open and check - breaks the
-citation guarantee the product rests on. So image units carry the engine's own
-confidence, are marked as OCR-derived, and stay subject to the same assessment
-threshold as any other text.
-
-Handwriting is explicitly out of MVP scope. Nothing here attempts to detect it;
-handwritten material will simply score poorly and be reported as such, which is
-the honest outcome.
-"""
+"""Image extraction."""
 
 from __future__ import annotations
 
@@ -33,13 +18,10 @@ from app.providers.ocr import OcrProvider, OcrUnavailable, get_ocr_provider
 
 logger = structlog.get_logger(__name__)
 
-# Below this an image holds too little recovered text to be a useful source.
-# Lower than the PDF threshold because a photographed diagram label or a single
-# whiteboard line is legitimately short.
+# Lower than the PDF threshold: a diagram label is legitimately short.
 MIN_USABLE_CHARS = 10
 
-# Images smaller than this in either dimension are almost certainly icons or
-# thumbnails rather than readable material, and OCR on them wastes a call.
+# Almost certainly icons, and OCR on them wastes a call.
 MIN_DIMENSION_PX = 100
 
 SUPPORTED_FORMATS = frozenset({"JPEG", "PNG", "TIFF", "BMP", "WEBP", "GIF"})
@@ -99,8 +81,7 @@ class ImageExtractor:
         if page.confidence < get_settings().ocr_min_confidence:
             warnings.append("low_ocr_confidence")
         if min(width, height) < 600:
-            # Not a failure, but worth surfacing: small images OCR poorly and
-            # the student can usually supply a better photograph.
+            # Small images OCR poorly and a better photograph usually exists.
             warnings.append("low_resolution")
 
         unit = ExtractedUnit(
@@ -141,11 +122,7 @@ class ImageExtractor:
         )
 
     def _inspect(self, data: bytes) -> tuple[int, int, str]:
-        """Read the image's real format and size from its bytes.
-
-        Inspects the file itself rather than trusting a declared type, since the
-        extension is user-supplied and may be wrong or deliberately misleading.
-        """
+        """Read the image's real format and size from its bytes."""
         settings = get_settings()
 
         if not data:

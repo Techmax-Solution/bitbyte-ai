@@ -1,21 +1,4 @@
-"""Structure-aware retrieval chunking.
-
-Turns Phase 1 source units into searchable chunks. Two rules govern everything
-here, and both exist to protect the citation guarantee:
-
-1. **Chunking joins evidence; it never creates it.** A slide reading
-   "Arithmetic Operations" produces a chunk saying exactly that. Nothing in this
-   module calls a model, so sparse material cannot be enriched into looking
-   richer than it is.
-2. **A chunk never spans two materials**, and it carries every locator it drew
-   on. Content from pages 12 and 13 cites both, because citing one would point
-   the student at partial evidence.
-
-Structure leads, size follows. Units are grouped by heading and sequence first;
-size limits only split what is too large to retrieve well. Packing unrelated
-sections together to hit a token target would produce chunks that match queries
-they cannot actually answer.
-"""
+"""Structure-aware retrieval chunking."""
 
 from __future__ import annotations
 
@@ -33,33 +16,26 @@ from app.documents.source_units import (
 
 CHUNKING_VERSION = "1.0.0"
 
-# Sizes are in characters rather than tokens: token counts vary by model, and
-# an approximate bound is all that structure-led chunking needs. Roughly four
-# characters per token puts the target near 250 tokens.
+# Characters, not tokens: an approximate bound is all structure-led chunking
+# needs. Four characters per token puts the target near 250 tokens.
 TARGET_CHARS = 1000
 MAX_CHARS = 1600
 MIN_CHARS = 120
 
-# Overlap repeats the tail of one chunk at the head of the next so a definition
-# split across a boundary is findable from either side. Kept small: too much
-# overlap returns near-duplicate results that crowd out other evidence.
+# So a definition split across a boundary is findable from either side.
+# Small: too much overlap crowds out other evidence with near-duplicates.
 OVERLAP_CHARS = 120
 
 _PARAGRAPH = re.compile(r"\n\s*\n")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
-# Content types whose meaning depends on staying whole. Splitting a table or a
-# formula mid-way produces a fragment that is worse than useless as evidence.
+# A table or formula split mid-way is worse than useless as evidence.
 _ATOMIC_TYPES = {ContentType.TABLE, ContentType.FORMULA, ContentType.CODE}
 
 
 @dataclass
 class ChunkDraft:
-    """A chunk before it is persisted.
-
-    Holds every locator and source unit it derives from, so the stored row can
-    cite all of them.
-    """
+    """A chunk before it is persisted."""
 
     text: str
     source_unit_uuids: list[UUID]
@@ -75,9 +51,8 @@ class ChunkDraft:
     content_type: str
     material_uuid: UUID
     course_uuid: UUID
-    # What kind of material this came from. Carried so retrieval can tell a
-    # syllabus from a lecture: an outline proves a topic is in scope, while
-    # only teaching material proves it can be learned.
+    # An outline proves a topic is in scope; only teaching material proves it
+    # can be learned.
     material_type: MaterialType
     provenance_type: ProvenanceType
     metadata: dict[str, object] = field(default_factory=dict)
@@ -100,12 +75,7 @@ class ChunkDraft:
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
     def embedding_text(self) -> str:
-        """Text sent to the embedding model.
-
-        May prepend structural metadata taken from the document itself, which
-        measurably improves retrieval on short units. It never adds academic
-        content: every word here already exists in the source or its structure.
-        """
+        """Text sent to the embedding model."""
         parts = []
         if self.heading_path:
             parts.append(f"Section: {self.heading_path}")
@@ -114,16 +84,7 @@ class ChunkDraft:
 
 
 def _same_group(previous: SourceUnit, current: SourceUnit) -> bool:
-    """Whether two units belong together in one chunk.
-
-    Requires the same material, an explicit shared heading, and adjacency in
-    both sequence and locator.
-
-    A shared heading of None does NOT count as shared: pages with no detected
-    heading are unrelated pages, not one section. Treating them as a group
-    merges a whole document into a single chunk and, worse, drags every page
-    down to the weakest page's confidence.
-    """
+    """Whether two units belong together in one chunk."""
     if previous.material_uuid != current.material_uuid:
         return False
     if not previous.heading_path or previous.heading_path != current.heading_path:
@@ -131,8 +92,7 @@ def _same_group(previous: SourceUnit, current: SourceUnit) -> bool:
     if current.sequence != previous.sequence + 1:
         return False
 
-    # Locators must also be adjacent. A heading repeated on pages 2 and 9 is not
-    # continuous content, and a chunk citing both would point at a gap.
+    # A heading repeated on pages 2 and 9 is not continuous content.
     if previous.locator_value is not None and current.locator_value is not None:
         return current.locator_value - previous.locator_value <= 1
     return True
@@ -143,11 +103,7 @@ def _is_atomic(unit: SourceUnit) -> bool:
 
 
 def _split_oversized(text: str) -> list[str]:
-    """Split text too large to retrieve well, at the largest boundary available.
-
-    Paragraph first, then sentence, then whitespace. A chunk that starts
-    mid-sentence retrieves poorly and reads as broken evidence when cited.
-    """
+    """Split text too large to retrieve well, at the largest boundary available."""
     if len(text) <= MAX_CHARS:
         return [text]
 
@@ -224,8 +180,7 @@ def _draft_from(
         heading_path=first.heading_path,
         sequence_start=min(u.sequence for u in units),
         sequence_end=max(u.sequence for u in units),
-        # The weakest contributing unit sets the chunk's confidence: a chunk is
-        # only as trustworthy as its least reliable evidence.
+        # A chunk is only as trustworthy as its least reliable evidence.
         confidence=min(u.extraction_confidence for u in units),
         reliability=min(
             (u.reliability() for u in units), key=lambda band: _RELIABILITY_ORDER[band]
@@ -271,12 +226,7 @@ def chunk_source_units(
     units: list[SourceUnit],
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
 ) -> list[ChunkDraft]:
-    """Group source units into retrieval chunks.
-
-    Small adjacent units under the same heading are combined so that a title
-    slide and its example form one piece of usable evidence. Large units are
-    split. Neither operation adds or removes content.
-    """
+    """Group source units into retrieval chunks."""
     if not units:
         return []
 
@@ -324,11 +274,7 @@ def chunk_source_units(
 
 
 def _apply_overlap(drafts: list[ChunkDraft]) -> list[ChunkDraft]:
-    """Prefix each chunk with the tail of the previous one from the same material.
-
-    Overlap only applies within a material and within a heading, so context
-    never bleeds between unrelated sections or across files.
-    """
+    """Prefix each chunk with the tail of the previous one from the same material."""
     if len(drafts) < 2 or OVERLAP_CHARS <= 0:
         return drafts
 

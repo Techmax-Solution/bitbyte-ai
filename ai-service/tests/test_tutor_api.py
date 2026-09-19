@@ -1,19 +1,4 @@
-"""Tutor endpoint contract.
-
-The boundary Laravel codes against.
-
-Two things are checked here that the unit tests cannot see. First, that the
-routes are authenticated the same way as every other internal route, because an
-unauthenticated tutor endpoint is an unauthenticated view of somebody's course
-material. Second, that the request and response shapes actually round-trip -
-`session_state` comes back in a form that can be sent straight into the next
-call, which is the whole mechanism behind pause, resume and recovery.
-
-The endpoints that need a database are exercised through the session layer
-rather than over HTTP, because retrieval against Postgres belongs to the Phase
-2 integration tests and running it again here would test the same thing twice
-while making this file need Docker.
-"""
+"""Tutor endpoint contract."""
 
 from __future__ import annotations
 

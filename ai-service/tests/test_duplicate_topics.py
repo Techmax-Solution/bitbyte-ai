@@ -1,9 +1,4 @@
-"""Duplicate topic candidates.
-
-The rule under test is restraint: pairs are raised, never merged. Merging means
-picking one of the student's titles and destroying the other, and nothing in the
-text reliably separates a typing slip from a distinction the lecturer meant.
-"""
+"""Duplicate topic candidates."""
 
 from uuid import uuid4
 
@@ -96,12 +91,7 @@ def test_genuinely_different_topics_are_left_alone() -> None:
 
 
 def test_a_subtopic_is_not_a_duplicate_of_its_parent() -> None:
-    """The negative signal that keeps a real hierarchy intact.
-
-    A slide headed "Joins" with the path "Joins > Inner Joins" yields both
-    titles from the same page. Inviting the student to merge them would collapse
-    a structure their lecturer built on purpose.
-    """
+    """The negative signal that keeps a real hierarchy intact."""
     pairs = find_duplicates(
         [candidate("Joins"), candidate("Inner Joins", parents=["Joins"])]
     )

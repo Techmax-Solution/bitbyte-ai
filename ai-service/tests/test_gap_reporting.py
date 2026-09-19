@@ -1,9 +1,4 @@
-"""Gap reporting tests.
-
-The PRD requires identifying which parts of a material could not be read, not
-just that something failed. A student told "slide 10 contains only images" can
-replace it; a student told "processing incomplete" has nothing to act on.
-"""
+"""Gap reporting tests."""
 
 from pathlib import Path
 

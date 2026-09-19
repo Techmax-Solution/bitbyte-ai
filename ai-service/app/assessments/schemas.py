@@ -1,32 +1,4 @@
-"""Assessment contracts.
-
-What Laravel sends to build or mark a quiz, and what comes back.
-
-The separation this module exists to protect is between a **question** and a
-**scored answer to it**. They have different lifetimes and different owners. A
-question is generated once, validated, reused across students and terms, and
-may later be found broken; an answer belongs to one student in one attempt and
-is the thing evidence is made from. Merging them is how a question found
-ambiguous in March quietly keeps the marks it gave out in January.
-
-Three rules run through everything here.
-
-**A question is not publishable because a model produced it.** Nothing becomes
-a `Question` without a `QuestionValidation` recording which of eleven checks it
-passed. `QuestionCandidate` is a distinct type precisely so that raw generation
-output cannot be mistaken for something a student may be shown.
-
-**A scored answer is evidence only if the question was valid.** Evidence
-carries `validity`, and a question later found broken turns its evidence
-`invalid` rather than deleting it. Phase 8 consumes valid evidence; the audit
-history keeps the rest.
-
-**Nothing here computes mastery.** Phase 7 marks answers and emits
-observations. A percentage on one quiz is a fact about that quiz.
-
-The evidence event type is the one Phase 5 defined and Phase 6 extended, not a
-third. Phase 8 should have one stream to read.
-"""
+"""Assessment contracts."""
 
 from __future__ import annotations
 
@@ -39,24 +11,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.retrieval.answering import SourceScope
 from app.tutor.schemas import ContentProvenance, CorrectnessState, LessonCitation
 
-# The structured citation, shared with Phases 5 and 6 rather than redefined. A
-# question carries chunk and source-unit identifiers, not a printable string,
-# because the whole lifecycle depends on being able to ask "is this chunk still
-# indexed?" when a file is deleted.
+# Identifiers, not a string: the lifecycle asks "is this chunk still indexed?".
 SourceCitation = LessonCitation
 
 # Bumped when question generation changes what it produces.
 GENERATION_VERSION = "1.0.0"
 
-# Bumped when a validator changes its verdict on the same input, so a question
-# validated last term stays explainable under the rules that passed it.
+# Bumped on a verdict change, so an old question stays explainable.
 VALIDATOR_VERSION = "1.0.0"
 
 # Bumped when quiz composition changes. Stored on every quiz.
 ASSESSMENT_POLICY_VERSION = "assessment_policy_v1"
 
-# Bumped when the marking rules change. Two evaluations of one answer under the
-# same evaluator version must agree.
+# Two evaluations of one answer under the same version must agree.
 EVALUATOR_VERSION = "1.0.0"
 
 
@@ -64,13 +31,7 @@ EVALUATOR_VERSION = "1.0.0"
 
 
 class AssessmentType(str, Enum):
-    """What a quiz is for.
-
-    The type decides feedback timing, how evidence is weighted later, and how
-    hard the quality gate is. MOCK_EXAM is declared and deliberately not
-    implemented: Phase 9 composes whole papers with timing and balance, and a
-    half-built version here would be the thing people used.
-    """
+    """What a quiz is for."""
 
     KNOWLEDGE_CHECK = "knowledge_check"
     TOPIC_QUIZ = "topic_quiz"
@@ -80,13 +41,7 @@ class AssessmentType(str, Enum):
 
 
 class QuestionType(str, Enum):
-    """How a question asks for its answer.
-
-    The split that matters is not pedagogical but operational: the first five
-    can be marked by comparison and the last three cannot. Calling a model to
-    decide whether the student picked option B is waste, and waste at the rate
-    of one request per answer.
-    """
+    """How a question asks for its answer."""
 
     MULTIPLE_CHOICE = "multiple_choice"
     TRUE_FALSE = "true_false"
@@ -101,12 +56,7 @@ class QuestionType(str, Enum):
 
     @property
     def is_deterministically_scorable(self) -> bool:
-        """Whether marking this needs nothing but comparison.
-
-        CODE_OUTPUT is included: a known expected output is a string
-        comparison, and reaching for a model to check one is the cost this
-        property exists to avoid.
-        """
+        """Whether marking this needs nothing but comparison."""
         return self in {
             QuestionType.MULTIPLE_CHOICE,
             QuestionType.TRUE_FALSE,
@@ -118,13 +68,7 @@ class QuestionType(str, Enum):
 
 
 class Difficulty(str, Enum):
-    """How much cognitive demand a question makes.
-
-    Not length. A one-line question asking a student to predict the output of a
-    join over two tables is harder than a paragraph asking them to recall a
-    definition, and a generator that equated the two would produce a "hard"
-    section made entirely of verbose recall.
-    """
+    """How much cognitive demand a question makes."""
 
     EASY = "easy"
     MEDIUM = "medium"
@@ -132,12 +76,7 @@ class Difficulty(str, Enum):
 
 
 class SkillType(str, Enum):
-    """What kind of thinking a question asks for.
-
-    Useful descriptors, not a claim to educational-science precision. They
-    exist so a quiz can be composed of more than recall and so Phase 8 can tell
-    "remembered the definition" from "applied it to a new case".
-    """
+    """What kind of thinking a question asks for."""
 
     RECALL = "recall"
     UNDERSTANDING = "understanding"
@@ -148,12 +87,7 @@ class SkillType(str, Enum):
 
 
 class QuestionValidity(str, Enum):
-    """Where a question stands.
-
-    CANDIDATE is never shown to a student. That is the whole point of having
-    the state: raw generation output and a validated question are different
-    things, and a single `is_published` boolean lets them be confused.
-    """
+    """Where a question stands."""
 
     CANDIDATE = "candidate"
     VALIDATED = "validated"
@@ -178,11 +112,7 @@ class ValidationStatus(str, Enum):
 
 
 class QualityConfidence(str, Enum):
-    """How much the gate trusts its own verdict.
-
-    Travels onto the evidence, because an answer to a question the gate was
-    unsure about is weaker evidence than the same answer to a clean one.
-    """
+    """How much the gate trusts its own verdict."""
 
     HIGH = "high"
     MEDIUM = "medium"
@@ -190,13 +120,7 @@ class QualityConfidence(str, Enum):
 
 
 class ValidationCheck(str, Enum):
-    """The eleven checks a candidate faces.
-
-    Named individually rather than folded into one verdict so the evaluation
-    harness can report which gate is doing the work. A sudden shift in the mix
-    says something changed upstream in extraction or retrieval, and says it
-    before a student notices.
-    """
+    """The eleven checks a candidate faces."""
 
     SOURCE_SUPPORT = "source_support"
     ANSWERABILITY = "answerability"
@@ -212,12 +136,7 @@ class ValidationCheck(str, Enum):
 
 
 class CheckOutcome(str, Enum):
-    """How one check went.
-
-    SKIPPED is honest rather than tidy: the ambiguity check has nothing to say
-    about a true/false question, and recording a pass it did not perform would
-    inflate every quality figure downstream.
-    """
+    """How one check went."""
 
     PASS = "pass"
     WARN = "warn"
@@ -248,16 +167,10 @@ class RejectionReason(str, Enum):
 
 
 class GenerationStatus(str, Enum):
-    """Whether a quiz could be built.
-
-    Everything except GENERATED and PARTIAL is a successful response describing
-    a real state of somebody's course. Generating the questions anyway from
-    general knowledge is the failure every earlier phase exists to prevent.
-    """
+    """Whether a quiz could be built."""
 
     GENERATED = "generated"
-    # Some of the blueprint was met and some was not. Returned rather than
-    # padded, because six good questions beat ten with four invented.
+    # Returned rather than padded: six good questions beat ten with four invented.
     PARTIAL = "partial"
     INSUFFICIENT_ASSESSMENT_EVIDENCE = "insufficient_assessment_evidence"
     MISSING_SOURCE_COVERAGE = "missing_source_coverage"
@@ -268,12 +181,7 @@ class GenerationStatus(str, Enum):
 
 
 class FeedbackPolicy(str, Enum):
-    """When a student may see whether they were right.
-
-    An enum rather than a boolean because the mock case is genuinely different
-    from the quiz case, and a product that only knows "immediate or not" cannot
-    express it.
-    """
+    """When a student may see whether they were right."""
 
     IMMEDIATE = "immediate"
     AFTER_SECTION = "after_section"
@@ -286,12 +194,7 @@ class FeedbackPolicy(str, Enum):
 
 
 class AttemptStatus(str, Enum):
-    """Where an attempt stands.
-
-    Laravel owns this. It is declared here so the service can refuse to mark an
-    answer against an attempt that is already submitted, which is the shape a
-    duplicate submission takes when a retry arrives late.
-    """
+    """Where an attempt stands."""
 
     NOT_STARTED = "not_started"
     IN_PROGRESS = "in_progress"
@@ -302,13 +205,7 @@ class AttemptStatus(str, Enum):
 
 
 class EvidenceValidity(str, Enum):
-    """Whether an observation still counts.
-
-    DISPUTED is the state a reported question's evidence enters. It is not an
-    admission that the report was right - most are not - but continuing to
-    treat evidence as unquestionable while its question is under review is the
-    quiet failure this value exists to prevent.
-    """
+    """Whether an observation still counts."""
 
     VALID = "valid"
     DISPUTED = "disputed"
@@ -328,12 +225,7 @@ class ReportReason(str, Enum):
 
 
 class EvaluatorKind(str, Enum):
-    """What marked an answer.
-
-    Recorded on every evaluation so a disputed mark can be traced to what made
-    it, and so the deterministic-versus-model ratio is a metric rather than an
-    assumption.
-    """
+    """What marked an answer."""
 
     DETERMINISTIC = "deterministic"
     RUBRIC = "rubric"
@@ -344,43 +236,27 @@ class EvaluatorKind(str, Enum):
 
 
 class QuestionOption(BaseModel):
-    """One choice in a multiple-choice or matching question.
-
-    `uuid` is the identity, never the position. Storing "the answer is option
-    A" makes shuffling impossible and makes a question that was correct before
-    a display change wrong after it.
-    """
+    """One choice in a multiple-choice or matching question."""
 
     model_config = ConfigDict(frozen=True)
 
     uuid: UUID = Field(default_factory=uuid4)
     text: str
-    # Never sent to a client before the feedback policy permits it. The API
-    # layer strips it; this model carries it because marking needs it.
+    # Stripped by the API layer; carried here because marking needs it.
     is_correct: bool = False
-    # Why this distractor is wrong, shown after submission. A distractor whose
-    # wrongness cannot be explained from the source is a distractor that should
-    # not have been generated.
+    # A distractor whose wrongness cannot be explained should not exist.
     rationale: str = ""
     source_refs: list[SourceCitation] = Field(default_factory=list)
 
 
 class RubricCriterion(BaseModel):
-    """One thing an answer has to contain, or must not.
-
-    `is_critical_error` inverts the test: the criterion is satisfied by the
-    answer *not* containing it. That is how a contradiction is caught - a
-    student who names the right concept and then states its opposite has not
-    earned partial credit for the first half.
-    """
+    """One thing an answer has to contain, or must not."""
 
     model_config = ConfigDict(frozen=True)
 
     label: str
     accepted_terms: list[str] = Field(default_factory=list)
-    # Negation words the criterion asserts. All must be present, because an
-    # answer that drops the "no" has reversed the claim rather than paraphrased
-    # it.
+    # All must be present: dropping the "no" reverses the claim.
     required_terms: list[str] = Field(default_factory=list)
     weight: float = 1.0
     is_required: bool = True
@@ -389,18 +265,11 @@ class RubricCriterion(BaseModel):
 
 
 class ScoringRubric(BaseModel):
-    """How an open answer is marked.
-
-    Structured because exact string equality marks a correct paraphrase wrong,
-    and embedding similarity marks a confident wrong answer right. "LEFT JOIN
-    returns all left rows" overlaps heavily with the INNER JOIN answer and is
-    not it.
-    """
+    """How an open answer is marked."""
 
     criteria: list[RubricCriterion] = Field(default_factory=list)
     max_score: float = 1.0
-    # Whole answers that are accepted outright, for the cases where a short
-    # exact answer is the point.
+    # For the cases where a short exact answer is the point.
     acceptable_answers: list[str] = Field(default_factory=list)
     # Share of the weighted required criteria needed for full credit.
     full_credit_threshold: float = 1.0
@@ -418,16 +287,7 @@ class ScoringRubric(BaseModel):
 
 
 class Question(BaseModel):
-    """A validated question, ready to be delivered.
-
-    Not canonical: Laravel owns the question record and its delivery history.
-    This is what the service proposes and revalidates.
-
-    `expected_answer`, `rubric` and `options[].is_correct` are all answer
-    material and none of them may reach a client before the feedback policy
-    allows it. The API layer strips them; keeping them on one model is what
-    lets marking happen without a second lookup.
-    """
+    """A validated question, ready to be delivered."""
 
     uuid: UUID = Field(default_factory=uuid4)
     course_uuid: UUID | None = None
@@ -449,11 +309,9 @@ class Question(BaseModel):
 
     provenance_type: ContentProvenance = ContentProvenance.COURSE_SOURCE
     source_refs: list[SourceCitation] = Field(default_factory=list)
-    # The sentence the question was read out of, kept so a regeneration can
-    # tell whether the material behind it actually changed.
+    # Kept so a regeneration can tell whether the material actually changed.
     source_sentence: str = ""
-    # Stable identity across regenerations, and the key the duplicate check and
-    # the delivery history both use.
+    # The key the duplicate check and the delivery history both use.
     fingerprint: str = ""
 
     validity_status: QuestionValidity = QuestionValidity.CANDIDATE
@@ -470,12 +328,7 @@ class Question(BaseModel):
 
     @property
     def is_deliverable(self) -> bool:
-        """Whether this may be put in front of a student.
-
-        Requires both a validated status and real citations for a
-        course-grounded question. Either alone is how an unvalidated or
-        unsourced question reaches somebody's quiz.
-        """
+        """Whether this may be put in front of a student."""
         if not self.validity_status.is_deliverable:
             return False
         if self.provenance_type is ContentProvenance.COURSE_SOURCE:
@@ -488,12 +341,7 @@ class Question(BaseModel):
 
 
 class QuestionCandidate(BaseModel):
-    """A question before the quality gate has seen it.
-
-    A distinct type so that raw generation output cannot be mistaken for
-    something deliverable anywhere in the pipeline. Nothing becomes a
-    `Question` without a validation attached.
-    """
+    """A question before the quality gate has seen it."""
 
     prompt: str
     question_type: QuestionType
@@ -526,12 +374,7 @@ class CheckResult(BaseModel):
 
 
 class QuestionValidation(BaseModel):
-    """What the quality gate decided, and on what grounds.
-
-    Every check is recorded, including the ones that passed, because "which
-    gate rejected this" and "which gates never ran" are different questions and
-    a bare status answers neither.
-    """
+    """What the quality gate decided, and on what grounds."""
 
     status: ValidationStatus
     checks: list[CheckResult] = Field(default_factory=list)
@@ -551,12 +394,7 @@ class QuestionValidation(BaseModel):
 
 
 class RejectedCandidate(BaseModel):
-    """A candidate that did not make it, and why.
-
-    Returned rather than dropped. A run that produced six questions from
-    nineteen candidates is telling the operator something about the material,
-    and silently reporting "6" hides it.
-    """
+    """A candidate that did not make it, and why."""
 
     prompt: str
     question_type: QuestionType
@@ -570,12 +408,7 @@ class RejectedCandidate(BaseModel):
 
 
 class BlueprintSlot(BaseModel):
-    """One requirement in a quiz's composition.
-
-    A quiz is requested as a shape - two recall, three understanding, two
-    application - rather than a count, because "eight questions" says nothing
-    about whether the quiz measures anything.
-    """
+    """One requirement in a quiz's composition."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -602,12 +435,7 @@ class BlueprintSlot(BaseModel):
 
 
 class QuizBlueprint(BaseModel):
-    """The composition a quiz was asked for.
-
-    Stored on the quiz so that a shortfall is explainable: "you asked for two
-    hard application questions and the material supports none" is a useful
-    thing to be able to say six weeks later.
-    """
+    """The composition a quiz was asked for."""
 
     assessment_type: AssessmentType = AssessmentType.TOPIC_QUIZ
     question_count: int = Field(default=8, ge=1, le=60)
@@ -621,12 +449,7 @@ class QuizBlueprint(BaseModel):
 
 
 class UnfulfilledRequirement(BaseModel):
-    """Part of a blueprint the material could not support.
-
-    Reported rather than quietly padded. Three bad questions are worse than
-    three missing ones, and only one of those two outcomes is recoverable by
-    uploading a lecture.
-    """
+    """Part of a blueprint the material could not support."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -647,13 +470,7 @@ class UnfulfilledRequirement(BaseModel):
 
 
 class TopicRef(BaseModel):
-    """One confirmed course-map topic a quiz may draw on.
-
-    Sent rather than looked up, for the same reason the planning snapshot and
-    the tutor's topic context are: the confirmed map is Laravel's, and
-    questions built from the service's own idea of the topic would ignore every
-    edit the student made to it.
-    """
+    """One confirmed course-map topic a quiz may draw on."""
 
     topic_uuid: UUID
     title: str
@@ -662,18 +479,12 @@ class TopicRef(BaseModel):
     important_concepts: list[str] = Field(default_factory=list)
     learning_objectives: list[str] = Field(default_factory=list)
     sibling_topic_titles: list[str] = Field(default_factory=list)
-    # True when the student removed the topic from their confirmed map. No new
-    # quiz is generated for it, and their decision is not second-guessed.
+    # The student's decision, obeyed without being second-guessed.
     excluded: bool = False
 
 
 class QuizGenerationRequest(BaseModel):
-    """Ask for a quiz.
-
-    Confirmed topic UUIDs, never free text. A quiz built from a topic string
-    cannot be tied back to the map the student confirmed, which is what every
-    downstream judgement about coverage depends on.
-    """
+    """Ask for a quiz."""
 
     student_uuid: UUID | None = None
     course_uuid: UUID
@@ -691,11 +502,9 @@ class QuizGenerationRequest(BaseModel):
     mission_activity_uuid: UUID | None = None
     time_limit_seconds: int | None = None
 
-    # Questions this student has seen recently, by fingerprint. Used to avoid
-    # asking the same thing twice in a fortnight.
+    # By fingerprint, to avoid asking the same thing twice in a fortnight.
     recent_question_fingerprints: list[str] = Field(default_factory=list)
-    # A validated bank Laravel already holds. Reused where it still applies,
-    # which is what stops every quiz costing a full generation run.
+    # Reused where it applies, which stops every quiz costing a generation run.
     existing_questions: list[Question] = Field(default_factory=list)
     correlation_id: str | None = None
 
@@ -732,11 +541,7 @@ class Quiz(BaseModel):
 
 
 class QuizGenerationResult(BaseModel):
-    """What one generation run produced.
-
-    A run that produced nothing is a normal outcome with a status naming which
-    kind of nothing it was, not an error.
-    """
+    """What one generation run produced."""
 
     status: GenerationStatus
     quiz: Quiz | None = None
@@ -762,12 +567,7 @@ class QuizGenerationResult(BaseModel):
 
 
 class AttemptQuestion(BaseModel):
-    """One question as a particular attempt froze it.
-
-    The display order of options is fixed here rather than computed on each
-    request, which is what makes a refresh safe: question three stays question
-    three, and option B stays option B.
-    """
+    """One question as a particular attempt froze it."""
 
     question_uuid: UUID
     sequence: int
@@ -775,13 +575,7 @@ class AttemptQuestion(BaseModel):
 
 
 class AttemptSnapshot(BaseModel):
-    """The quiz as it was when the attempt began.
-
-    Nothing about a live attempt is regenerated. A question revalidated
-    mid-attempt, a shuffled option order, a changed feedback policy - all of
-    them would mean the student answered a different quiz from the one being
-    marked.
-    """
+    """The quiz as it was when the attempt began."""
 
     attempt_uuid: UUID = Field(default_factory=uuid4)
     quiz_uuid: UUID
@@ -799,10 +593,7 @@ class AttemptSnapshot(BaseModel):
     started_at: datetime | None = None
     status: AttemptStatus = AttemptStatus.IN_PROGRESS
 
-    # Submissions already marked, newest last. This is what makes marking
-    # idempotent without the service keeping a database: a retried submission
-    # naming one of these is recognised and declined. Bounded, because it is a
-    # replay guard rather than an audit log - the audit log is Laravel's.
+    # Bounded: a replay guard, not an audit log. The audit log is Laravel's.
     applied_submission_uuids: list[UUID] = Field(default_factory=list)
     answered_question_uuids: list[UUID] = Field(default_factory=list)
 
@@ -822,12 +613,7 @@ class AttemptSnapshot(BaseModel):
 
 
 class AnswerSubmission(BaseModel):
-    """One answer, submitted once.
-
-    `submission_uuid` is generated by the client and is the idempotency key. A
-    dropped connection makes the same answer arrive twice, and marking it twice
-    would double-count the score and emit two observations of one event.
-    """
+    """One answer, submitted once."""
 
     submission_uuid: UUID = Field(default_factory=uuid4)
     attempt_uuid: UUID
@@ -858,11 +644,7 @@ class AnswerSubmission(BaseModel):
 
 
 class CriterionResult(BaseModel):
-    """Whether one rubric criterion was satisfied.
-
-    Stored rather than summed away, because "which part did I miss" is the
-    question a student actually asks about a partial mark.
-    """
+    """Whether one rubric criterion was satisfied."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -873,11 +655,7 @@ class CriterionResult(BaseModel):
 
 
 class MisconceptionObservation(BaseModel):
-    """A specific confusion, observed once.
-
-    An event, not a label. "Described LEFT JOIN when asked about INNER JOIN in
-    this answer" is worth recording; a verdict on the student is not.
-    """
+    """A specific confusion, observed once."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -888,13 +666,7 @@ class MisconceptionObservation(BaseModel):
 
 
 class QuestionEvaluation(BaseModel):
-    """How one answer was marked.
-
-    `evaluation_confidence` is separate from the score on purpose. A rubric
-    that matched two of three criteria cleanly is a confident partial mark; one
-    that matched nothing recognisable is an uncertain zero, and the second
-    should not become strong evidence.
-    """
+    """How one answer was marked."""
 
     question_uuid: UUID
     attempt_uuid: UUID | None = None
@@ -907,8 +679,7 @@ class QuestionEvaluation(BaseModel):
     criterion_results: list[CriterionResult] = Field(default_factory=list)
     misconceptions: list[MisconceptionObservation] = Field(default_factory=list)
     feedback: str = ""
-    # Held back until the feedback policy allows it. Present on the model
-    # because marking produces it; stripped by the API when it may not be seen.
+    # Produced by marking, stripped by the API when it may not be seen.
     explanation: str = ""
     source_refs: list[SourceCitation] = Field(default_factory=list)
 
@@ -934,41 +705,19 @@ class QuestionEvaluation(BaseModel):
 
 
 class EvaluationOutcome(BaseModel):
-    """The result of submitting one answer.
-
-    Two views of the same mark, because two different things need it.
-
-    `evaluation` is the real one. Laravel owns the record and cannot store a
-    mark it was never told, so withholding it here would mean the score existed
-    nowhere.
-
-    `student_view` is what may be forwarded to the student right now. Under an
-    immediate-feedback policy it is the same object; otherwise it is the mark
-    with everything that reveals the answer stripped out, so that a client
-    cannot read the key one question at a time. Building it here rather than
-    leaving it to the caller is deliberate: "remember to strip the answer" is
-    the kind of instruction that gets followed everywhere except one endpoint.
-
-    `duplicate` is a successful outcome: the caller retried and the service
-    declined to mark, score or observe the same answer twice.
-    """
+    """The result of submitting one answer."""
 
     evaluation: QuestionEvaluation | None = None
     student_view: QuestionEvaluation | None = None
     evidence_events: list = Field(default_factory=list)
     duplicate: bool = False
-    # True when `student_view` has been stripped, so a caller forwarding the
-    # wrong field is a visible mistake rather than a silent one.
+    # So a caller forwarding the wrong field is a visible mistake, not a silent one.
     feedback_withheld: bool = False
     warnings: list[str] = Field(default_factory=list)
 
 
 class TopicBreakdown(BaseModel):
-    """How one topic went in a quiz.
-
-    A description of this quiz, not of what the student knows. The distinction
-    matters enough that `mastery` appears nowhere on it.
-    """
+    """How one topic went in a quiz."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -982,12 +731,7 @@ class TopicBreakdown(BaseModel):
 
 
 class QuizResult(BaseModel):
-    """How an attempt ended.
-
-    Carries no mastery. `percentage` is the share of the marks available on
-    this quiz, which is a fact about the quiz; what it implies about the
-    student is Phase 8's judgement and needs more than one quiz to make.
-    """
+    """How an attempt ended."""
 
     attempt_uuid: UUID
     quiz_uuid: UUID
@@ -1006,8 +750,7 @@ class QuizResult(BaseModel):
     evidence_events: list = Field(default_factory=list)
     source_refs: list[SourceCitation] = Field(default_factory=list)
 
-    # What to look at again. A recommendation to Laravel and Phase 4, never a
-    # plan: Phase 7 does not rewrite anybody's mission.
+    # A recommendation, never a plan: Phase 7 does not rewrite anybody's mission.
     recommended_review_targets: list[str] = Field(default_factory=list)
     completed: bool = False
     warnings: list[str] = Field(default_factory=list)
@@ -1015,11 +758,7 @@ class QuizResult(BaseModel):
 
     @property
     def percentage(self) -> float | None:
-        """Share of the marks available on this quiz.
-
-        None when nothing valid was scored, because a percentage of zero marks
-        is not zero per cent, it is an absence of information.
-        """
+        """Share of the marks available on this quiz."""
         if self.max_score <= 0:
             return None
         return round(100 * self.raw_score / self.max_score, 1)
@@ -1029,12 +768,7 @@ class QuizResult(BaseModel):
 
 
 class QuestionReport(BaseModel):
-    """A student's complaint about a question.
-
-    Laravel owns the report record. What the service does with it is narrower
-    and more important: put the question's evidence into `disputed` until
-    somebody looks, without assuming the report is right.
-    """
+    """A student's complaint about a question."""
 
     report_uuid: UUID = Field(default_factory=uuid4)
     question_uuid: UUID
@@ -1056,11 +790,7 @@ class ReportOutcome(BaseModel):
 
 
 class InvalidationRequest(BaseModel):
-    """Confirm a question is broken.
-
-    `affected_evidence_uuids` is supplied by Laravel because it holds the
-    evidence. The service says what each one becomes; it does not go looking.
-    """
+    """Confirm a question is broken."""
 
     question_uuid: UUID
     reason: RejectionReason = RejectionReason.AMBIGUOUS
@@ -1070,12 +800,7 @@ class InvalidationRequest(BaseModel):
 
 
 class InvalidationOutcome(BaseModel):
-    """What invalidating a question does.
-
-    Nothing is deleted. The question stops being delivered, its evidence turns
-    invalid, and the history stays readable - which is what lets Phase 8
-    recompute rather than being told a different past.
-    """
+    """What invalidating a question does."""
 
     question_uuid: UUID
     question_validity: QuestionValidity = QuestionValidity.INVALID
@@ -1087,12 +812,7 @@ class InvalidationOutcome(BaseModel):
 
 
 class QuestionRevalidationRequest(BaseModel):
-    """Re-check stored questions against the material as it stands now.
-
-    `active_chunk_uuids` is what Laravel still has indexed. Passing it rather
-    than having the service infer deletion keeps one system of record for what
-    exists.
-    """
+    """Re-check stored questions against the material as it stands now."""
 
     course_uuid: UUID
     topic: TopicRef

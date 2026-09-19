@@ -1,10 +1,4 @@
-"""When the week does not go to plan.
-
-Partial sessions, missed days, moved exams, reduced availability, and the
-service surface that carries all of it. The rule under test throughout is that
-the plan bends and the student's time does not — nothing accumulates, and
-nothing the student already did is taken away from them.
-"""
+"""When the week does not go to plan."""
 
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
@@ -89,11 +83,7 @@ def snapshot(courses, minutes: int = 120, **kwargs) -> PlanningSnapshot:
 
 
 def planning_job(payload: dict):
-    """A student-level job record.
-
-    `course_uuid` is absent: study planning spans every course a student takes,
-    so there is no one course to name.
-    """
+    """A student-level job record."""
     from app.core.enums import JobState, JobType
     from app.core.schemas import JobStatus
 
@@ -117,11 +107,7 @@ def mission_for(snap, on_date=MONDAY):
 
 
 def test_finished_work_stays_finished() -> None:
-    """Regenerating the whole mission would discard a real record of effort.
-
-    It is also the quickest way to teach someone that finishing things here
-    does not count.
-    """
+    """Regenerating the whole mission would discard a real record of effort."""
     snap = snapshot([course(f"Course {i}", exam_in_days=8 + i) for i in range(3)])
     mission = mission_for(snap)
     assert len(mission.activities) >= 2
@@ -149,12 +135,7 @@ def test_only_the_unfinished_part_is_reconsidered() -> None:
 
 
 def test_carried_work_never_exceeds_the_next_session() -> None:
-    """The guilt backlog, prevented at its source.
-
-    A missed Monday becoming a 240-minute Wednesday makes the plan an
-    accusation rather than a tool, and the only rational response to a list
-    growing faster than anyone could work through it is to stop opening it.
-    """
+    """The guilt backlog, prevented at its source."""
     snap = snapshot([course(f"Course {i}", exam_in_days=6) for i in range(6)])
     everything = generate_candidates(snap, MONDAY)
 

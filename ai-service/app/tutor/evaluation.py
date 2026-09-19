@@ -1,27 +1,4 @@
-"""Judging an answer.
-
-Five outcomes, not two.
-
-Reducing everything to right or wrong throws away the most useful thing a tutor
-can know. A student who answers "it joins two tables" has genuinely understood
-something, and telling them they are wrong restarts them from nothing; telling
-them what they have and asking one focused question about the rest takes thirty
-seconds and moves them. That is the whole difference between marking and
-teaching, and it is why PARTIALLY_CORRECT is a first-class state here.
-
-The marking is done against the rubric authored with the question, from the
-lecturer's own sentence. No model is called. That has a cost - a student who
-answers entirely in vocabulary the source never uses will be asked to say more
-rather than marked correct - and the cost is deliberately paid in that
-direction. UNCLEAR costs the student a sentence; a confident wrong mark costs
-them their trust in everything else the product tells them.
-
-Misconception detection is comparative. The question is not "does this answer
-contain a suspicious word" but "does this answer describe a *different* concept
-from the same course material better than it describes this one". That is a
-claim the sources can actually support, and it is narrow enough that it stays
-quiet when someone is simply wrong rather than specifically confused.
-"""
+"""Judging an answer."""
 
 from __future__ import annotations
 
@@ -43,12 +20,10 @@ from app.tutor.schemas import (
 
 logger = structlog.get_logger(__name__)
 
-# An answer shorter than this with nothing matching is more likely to be a
-# fragment than a wrong claim, and asking for more is fairer than marking it.
+# A fragment rather than a wrong claim; asking for more is fairer.
 MIN_JUDGEABLE_TERMS = 2
 
-# A neighbouring concept has to fit this well before the difference is called a
-# confusion rather than a vaguely related answer.
+# Below this it is a vaguely related answer, not a confusion.
 MIN_SIBLING_FIT = 0.6
 
 
@@ -90,12 +65,7 @@ def detect_misconception(
     topic_uuid: UUID | None,
     policy: PedagogyPolicy,
 ) -> MisconceptionObservation | None:
-    """Whether this answer describes a neighbouring concept instead.
-
-    Only the best-fitting neighbour is reported, and only when it fits clearly
-    better than the topic being taught. Naming two confusions at once tells the
-    student nothing they can act on, and naming one on a thin margin is a guess.
-    """
+    """Whether this answer describes a neighbouring concept instead."""
     answer_keys = stems(answer)
     best: tuple[float, Distractor] | None = None
 
@@ -110,8 +80,7 @@ def detect_misconception(
         return None
 
     fit, distractor = best
-    # The clearer the gap between the two definitions, the more confident the
-    # observation. A narrow win is reported at the distractor's own floor.
+    # A narrow win is reported at the distractor's own floor.
     confidence = round(min(0.95, distractor.confidence * (0.5 + fit / 2)), 2)
     if confidence < policy.hints.minimum_misconception_confidence:
         return None
@@ -133,12 +102,7 @@ def _feedback(
     missing_parts: list[str],
     misconception: MisconceptionObservation | None,
 ) -> tuple[str, str]:
-    """What to say, and what to ask next.
-
-    Specific about the answer, never about the student. "Your answer has the
-    right idea about matching rows" is useful; "you clearly don't understand
-    this" is not feedback, it is a verdict on a person.
-    """
+    """What to say, and what to ask next."""
     if state is CorrectnessState.NOT_ANSWERED:
         return (
             "No answer yet - have a go, even a rough one. There is no penalty "
@@ -171,9 +135,7 @@ def _feedback(
         )
 
     if misconception is not None:
-        # Name the confusion, then state the correct idea in the source's own
-        # words. Naming it without the contrast leaves the student knowing only
-        # that they were wrong.
+        # Without the contrast the student knows only that they were wrong.
         correction = misconception.description
         if misconception.contrast:
             correction = f"{correction} {misconception.contrast}"
@@ -219,9 +181,8 @@ def evaluate_answer(
             **base,
         )
 
-    # A step with no rubric is not a step that marks anything - an activation
-    # question asks what the student already knows, and any answer to that is a
-    # useful answer. It is recorded as given and contributes no evidence.
+    # An activation question asks what they already know, so any answer is useful.
+    # Recorded as given, contributing no evidence.
     if not interaction.expected_elements:
         return StudentAnswerEvaluation(
             correctness_state=CorrectnessState.CORRECT,
@@ -300,9 +261,8 @@ def evaluate_answer(
             CorrectnessState.UNCLEAR,
         },
         retry_recommended=state is not CorrectnessState.CORRECT,
-        # How sure the judgement itself is. An answer matching all of the
-        # rubric or none of it is a clear call; one sitting halfway is the case
-        # where a rubric is least able to tell understanding from vocabulary.
+        # All of the rubric or none is a clear call; halfway is where a rubric is
+        # least able to tell understanding from vocabulary.
         confidence=round(0.5 + abs(own_fit - 0.5), 2),
         follow_up_prompt=follow_up if state is not CorrectnessState.CORRECT else "",
         **base,

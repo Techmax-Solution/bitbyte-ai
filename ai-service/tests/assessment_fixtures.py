@@ -1,16 +1,4 @@
-"""The golden assessment dataset.
-
-Source material, target topics, and the answers a student might give.
-
-Written the way real course material is written rather than the way a test
-would like it: passages that define two neighbouring concepts, an ordered
-procedure, a stated arithmetic fact, a slide with a word on it, two notes that
-disagree, and a page the extractor could barely read.
-
-Building `SearchResult` objects directly keeps these tests off the database and
-off the network, and lets a case like "the only evidence is a bad scan" be
-stated exactly rather than approximated by finding one.
-"""
+"""The golden assessment dataset."""
 
 from __future__ import annotations
 
@@ -190,11 +178,7 @@ def quiz_request(
 
 
 def join_rubric() -> ScoringRubric:
-    """The rubric the INNER JOIN short answer is marked against.
-
-    Two required concepts and one critical error, which is the shape that lets
-    partial credit, full credit and a contradiction all be distinguished.
-    """
+    """The rubric the INNER JOIN short answer is marked against."""
     return ScoringRubric(
         criteria=[
             RubricCriterion(
@@ -362,9 +346,8 @@ def supplementary_question() -> Question:
     )
 
 
-# Sample answers for the short-answer evaluation set, with what each should
-# earn. Written as the specification asks: fully correct, partial, wrong with
-# heavy semantic overlap, contradictory, irrelevant, empty and an injection.
+# Correct, partial, wrong-but-overlapping, contradictory, irrelevant,
+# empty and an injection, as the specification asks.
 SHORT_ANSWER_CASES = [
     (
         "fully correct",

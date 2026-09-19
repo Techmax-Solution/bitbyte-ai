@@ -1,34 +1,4 @@
-"""Tutor quick actions.
-
-The five buttons beside a lesson step, and the rules that keep each honest.
-
-**Explain simpler** is the one with a trap in it. Simplification that drops the
-qualifier is not simpler, it is wrong: "normalization means making tables
-smaller" is easier to read than "normalization reduces redundancy through
-decomposition" and it will lose the student marks. So the essential terms of
-the original are extracted first and the simplified version is checked against
-them; anything that has dropped one is rejected and the source's own sentence
-is used instead. Plainer and correct beats simpler and misleading, every time.
-
-**Another example** may invent values but never concepts. A second arithmetic
-instance of a rule the source states introduces nothing new to learn, and is
-labelled as constructed so it can never be cited to a page. A second *scenario*
-- a new set of tables, a new domain - smuggles in assumptions the material may
-not support, so it is not offered.
-
-**Show visually** returns a specification and a text alternative, never a
-picture, and returns nothing at all when the material has no shape worth
-drawing.
-
-**Why it matters** answers from the confirmed course map and the uploaded past
-papers. It will say a topic is a prerequisite for another, and that it appeared
-in a paper the student uploaded. It will not say it is on the exam, because
-nobody here knows that.
-
-**Test me** produces one low-stakes check. Not an assessment - those are Phase
-7, with quality gates this does not have - and the evidence it produces is
-labelled as coming from a lesson so it cannot be weighed as though it were.
-"""
+"""Tutor quick actions."""
 
 from __future__ import annotations
 
@@ -65,12 +35,7 @@ _DROPPABLE = frozenset(
 
 
 def _essential_terms(sentence: str) -> set[str]:
-    """The terms a simpler version still has to carry.
-
-    Everything topical in the original except the connective vocabulary. A
-    simplification that loses one of these has changed what the sentence
-    claims, whatever it reads like.
-    """
+    """The terms a simpler version still has to carry."""
     return {term for term in stems(sentence) if term not in _DROPPABLE}
 
 
@@ -82,13 +47,7 @@ def explain_simpler(
     trace: GenerationTrace | None = None,
     policy: PedagogyPolicy | None = None,
 ) -> QuickActionResult:
-    """Say the same thing in plainer words, or say the source's words again.
-
-    Without a generation provider there is no rewriting to do, so the honest
-    action is to give the shortest sentence in the material that still carries
-    the essential terms - which is often genuinely simpler than the paragraph
-    around it - and to say so.
-    """
+    """Say the same thing in plainer words, or say the source's words again."""
     active = policy or get_policy()
     _, definition, result = topic_parts(evidence, topic.title)
     original = definition or content.body
@@ -140,14 +99,7 @@ def another_example(
     state: LearningSessionState,
     trace: GenerationTrace | None = None,
 ) -> QuickActionResult:
-    """A second example of the same supported concept.
-
-    Constructed examples are labelled `ai_generated_example_from_supported_
-    concept` and carry the rule's citation rather than their own, because the
-    rule is in the material and the example is not. Citing a page for an
-    example that never appeared on it is a fabrication, and it is the kind a
-    student has no way to catch.
-    """
+    """A second example of the same supported concept."""
     derived = derive_practice_example(evidence)
     if not derived:
         blocked = blocked_outcome(evidence, topic.title)
@@ -246,14 +198,7 @@ def why_it_matters(
     state: LearningSessionState,
     trace: GenerationTrace | None = None,
 ) -> QuickActionResult:
-    """Where this topic sits in the course the student confirmed.
-
-    Every claim here is a fact about their own course map or their own uploads.
-    What it will never say is that something is on the exam: no part of this
-    system knows that, and a student who revises on the strength of a guess and
-    finds it absent has been badly served by a sentence that cost nothing to
-    write.
-    """
+    """Where this topic sits in the course the student confirmed."""
     reasons: list[str] = []
 
     if topic.blocks_topic_titles:
@@ -299,13 +244,7 @@ def test_me(
     state: LearningSessionState,
     trace: GenerationTrace | None = None,
 ) -> QuickActionResult:
-    """One short low-stakes check.
-
-    A lesson check, not a quiz. It produces evidence labelled
-    `lesson_knowledge_check`, which Phase 8 is expected to weigh below a
-    quality-gated Phase 7 quiz, and it carries none of that phase's review
-    gates because it is not pretending to.
-    """
+    """One short low-stakes check."""
     interaction = build_interaction(
         StepType.KNOWLEDGE_CHECK,
         InteractionType.SHORT_ANSWER,
@@ -350,11 +289,7 @@ def run(
     trace: GenerationTrace | None = None,
     policy: PedagogyPolicy | None = None,
 ) -> QuickActionResult:
-    """Dispatch one quick action.
-
-    ASK_AI is not handled here: it takes a question and goes through
-    `tutor.answer_in_session`, which does its own retrieval.
-    """
+    """Dispatch one quick action."""
     handlers = {
         QuickAction.EXPLAIN_SIMPLER: lambda: explain_simpler(
             content, topic, evidence, state, trace, policy

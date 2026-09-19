@@ -1,23 +1,4 @@
-"""The eighteen things the mastery model must get right.
-
-Each of these encodes a way the model could be wrong that nobody would notice
-from the outside. A mastery estimate is not checkable by looking at it - a
-student told they are Secure has no way to know whether that rested on twelve
-varied unaided successes or on one lucky click - so the properties have to be
-pinned here or they are not pinned anywhere.
-
-The two that matter most, because they are the ones a well-meaning refactor
-breaks:
-
-**Not enough evidence is not zero.** A topic nobody has assessed has not been
-failed. Showing 0% would be a claim about a student that no evidence supports,
-and it is the single most damaging thing this model could display.
-
-**Activity is not achievement.** Reading, scrolling, clicking Continue and
-tapping through a deck are how learning happens and are not evidence that it
-did. If any of them start moving the estimate, the product is measuring
-compliance and calling it understanding.
-"""
+"""The eighteen things the mastery model must get right."""
 
 from __future__ import annotations
 
@@ -57,10 +38,7 @@ def mastery(evidence, **kwargs):
 
 
 def test_a_topic_with_no_evidence_says_so_rather_than_scoring_zero():
-    """The most damaging thing this model could display.
-
-    A new topic has not been failed. It has not been asked about.
-    """
+    """The most damaging thing this model could display."""
     snapshot = mastery([])
 
     assert snapshot.state is MasteryState.NOT_ENOUGH_EVIDENCE
@@ -88,10 +66,7 @@ def test_no_evidence_reports_why_rather_than_reporting_weakness():
 
 
 def test_reading_a_lesson_produces_no_mastery_at_all():
-    """Activity is not achievement.
-
-    If this ever passes evidence through, the product is measuring compliance.
-    """
+    """Activity is not achievement."""
     snapshot = mastery(normalised(*[passive_event(days_ago=d) for d in range(6)]))
 
     assert snapshot.state is MasteryState.NOT_ENOUGH_EVIDENCE
@@ -120,10 +95,7 @@ def test_passive_activity_cannot_dilute_real_evidence():
 
 
 def test_one_card_rated_easy_is_not_mastery():
-    """The whole of Phase 6's rule, as arithmetic.
-
-    One Easy means one card felt easy once.
-    """
+    """The whole of Phase 6's rule, as arithmetic."""
     snapshot = mastery(normalised(flashcard_event(rating="easy")))
 
     assert snapshot.state is MasteryState.NOT_ENOUGH_EVIDENCE
@@ -158,11 +130,7 @@ def test_flashcards_carry_less_weight_than_quiz_answers():
 
 
 def test_relearning_in_one_sitting_is_worth_less_than_remembering_later():
-    """Again then Good five minutes later is relearning.
-
-    Counting it as retention is how a deck-tapping session starts to look like
-    durable knowledge.
-    """
+    """Again then Good five minutes later is relearning."""
     same_session = mastery(
         normalised(
             flashcard_event(rating="again", days_ago=1),
@@ -240,11 +208,7 @@ def test_a_delayed_success_outweighs_an_immediate_one():
 
 
 def test_many_easy_questions_improve_mastery_without_reaching_the_top():
-    """Scenario A. The score is excellent; the evidence is narrow.
-
-    Nothing in one sitting of recognition questions shows the knowledge
-    survived the afternoon.
-    """
+    """Scenario A. The score is excellent; the evidence is narrow."""
     snapshot = mastery(rapid_easy_success(count=10))
 
     assert snapshot.state is MasteryState.DEVELOPING
@@ -262,11 +226,7 @@ def test_narrow_evidence_is_named_as_the_limit():
 
 
 def test_the_displayed_number_never_contradicts_the_state():
-    """"Developing, 100%" invites "then why am I not Secure?"
-
-    The honest answer - that the evidence is narrow rather than the answers
-    wrong - is not what 100% conveys.
-    """
+    """A displayed number must not contradict the state beside it."""
     snapshot = mastery(rapid_easy_success(count=10))
     policy = get_policy()
 
@@ -416,11 +376,7 @@ def test_one_wrong_answer_does_not_collapse_months_of_evidence():
 
 
 def test_hysteresis_keeps_a_state_that_was_earned():
-    """Entering a state takes more than keeping one.
-
-    Without the gap a student near a boundary flickers between two states with
-    every answer, which reads as the system being arbitrary.
-    """
+    """Entering a state takes more than keeping one."""
     policy = get_policy()
 
     assert policy.thresholds.secure_stay < policy.thresholds.secure_enter
@@ -443,10 +399,7 @@ def test_several_recent_failures_move_the_estimate_down():
 
 
 def test_a_decline_is_gradual_rather_than_a_collapse():
-    """Strong to Developing, not Strong to Emerging.
-
-    The history is still there and still means something.
-    """
+    """Strong to Developing, not Strong to Emerging."""
     snapshot = mastery(
         strong_then_declining(), previous_state=MasteryState.STRONG
     )
@@ -456,11 +409,7 @@ def test_a_decline_is_gradual_rather_than_a_collapse():
 
 
 def test_a_student_answering_everything_wrong_is_emerging_not_unassessed():
-    """Low is a finding. "Not enough evidence" means nobody asked.
-
-    Reporting a struggling student as unassessed would hide the clearest signal
-    the system has that they need help.
-    """
+    """Low is a finding. "Not enough evidence" means nobody asked."""
     snapshot = mastery(
         normalised(*[quiz_event(correct=False, days_ago=d) for d in (5, 4, 3, 2, 1)])
     )
@@ -543,11 +492,7 @@ def test_invalid_evidence_is_recorded_rather_than_discarded():
 
 
 def test_disputed_evidence_counts_for_less_without_being_thrown_away():
-    """Most reports are not upheld.
-
-    Dropping disputed evidence outright would let any student delete
-    inconvenient evidence by reporting the question.
-    """
+    """Most reports are not upheld."""
     policy = get_policy()
 
     assert 0 < policy.weights.disputed_factor < policy.weights.valid_factor
@@ -593,11 +538,7 @@ def test_supplementary_work_is_not_evidence_about_the_course():
 
 
 def test_invalidating_a_question_changes_the_estimate_it_supported():
-    """Mastery must be recomputable when its basis is withdrawn.
-
-    Leaving a stale estimate standing on evidence nobody stands behind is the
-    failure this whole mechanism exists to prevent.
-    """
+    """Mastery must be recomputable when its basis is withdrawn."""
     shared = uuid4()
     history = [quiz_event(correct=True, days_ago=d) for d in (6, 4)]
     disputed_question = quiz_event(correct=True, days_ago=2, uuid=shared)
@@ -630,8 +571,7 @@ def test_the_evidence_hash_distinguishes_a_changed_basis():
 
 
 def test_the_same_event_delivered_twice_is_counted_once():
-    """A retried submission must not inflate the evidence a student is judged
-    on. Counting it twice would be completely invisible."""
+    """A retried submission must not inflate the evidence a student is judged on."""
     shared = uuid4()
     event = quiz_event(correct=True, days_ago=1, uuid=shared)
 
@@ -663,11 +603,7 @@ def test_a_duplicated_quiz_submission_does_not_change_the_estimate():
 
 
 def test_events_arriving_out_of_order_produce_the_same_estimate():
-    """Queues retry and phones reconnect.
-
-    A model that trusted arrival order would give two students with identical
-    histories different estimates.
-    """
+    """Queues retry and phones reconnect."""
     events = [
         quiz_event(correct=True, days_ago=10),
         quiz_event(correct=False, days_ago=5),
@@ -698,8 +634,7 @@ def test_normalisation_sorts_evidence_by_when_it_happened():
 
 
 def test_extensive_evidence_on_one_subskill_cannot_carry_a_whole_topic():
-    """Twelve INNER JOIN answers demonstrate a great deal about INNER JOIN and
-    nothing about LEFT JOIN."""
+    """Twelve INNER JOIN answers demonstrate a great deal about INNER JOIN and"""
     from app.mastery.schemas import ReasonCode
 
     snapshot = mastery(
@@ -726,11 +661,7 @@ def test_an_unevidenced_subskill_is_reported_rather_than_omitted():
 
 
 def test_subskills_are_not_averaged_into_a_topic_score():
-    """100% on one part and nothing on two others is not 33%.
-
-    It is a well-evidenced corner of an otherwise unassessed topic, and the two
-    call for different responses.
-    """
+    """100% on one part and nothing on two others is not 33%."""
     snapshot = mastery(
         inner_join_only(), expected_subskills=["INNER JOIN", "LEFT JOIN", "RIGHT JOIN"]
     )
@@ -740,8 +671,7 @@ def test_subskills_are_not_averaged_into_a_topic_score():
 
 
 def test_a_topic_with_no_declared_subskills_is_not_penalised_for_structure():
-    """Inventing structure the course does not have would manufacture gaps
-    nobody can close."""
+    """Inventing structure the course does not have would manufacture gaps"""
     flat = mastery(inner_join_only())
     structured = mastery(
         inner_join_only(), expected_subskills=["INNER JOIN", "LEFT JOIN", "RIGHT JOIN"]
@@ -756,11 +686,7 @@ def test_a_topic_with_no_declared_subskills_is_not_penalised_for_structure():
 
 
 def test_new_material_widening_a_topic_reduces_confidence():
-    """The student did nothing and their understanding did not change.
-
-    The topic changed. Saying so through confidence is the honest way to put
-    it: what is known is still known, and there is now more that is not.
-    """
+    """The student did nothing and their understanding did not change."""
     from app.mastery.schemas import ReasonCode
 
     before = mastery(sustained_mastery(), expected_subskills=["INNER JOIN"])
@@ -786,13 +712,7 @@ def test_a_widened_topic_does_not_stay_strong_on_the_old_evidence():
 
 
 def test_source_coverage_and_mastery_coverage_are_different_questions():
-    """A topic can be thoroughly taught and entirely unassessed.
-
-    Phase 3 answers whether the material explains it. This answers whether the
-    student has shown they understand it. Merging them sends a student to
-    revise something their materials never taught, or marks them down for not
-    having been asked.
-    """
+    """A topic can be thoroughly taught and entirely unassessed."""
     snapshot = mastery([])
 
     assert snapshot.state is MasteryState.NOT_ENOUGH_EVIDENCE
@@ -805,8 +725,7 @@ def test_source_coverage_and_mastery_coverage_are_different_questions():
 
 
 def test_the_same_evidence_always_produces_the_same_estimate():
-    """Mandatory. A disputed estimate that cannot be reproduced cannot be
-    defended."""
+    """Mandatory."""
     evidence = sustained_mastery()
 
     first = mastery(evidence)
@@ -855,11 +774,7 @@ def test_a_repeated_confusion_is_marked_as_a_pattern():
 
 
 def test_a_confusion_can_be_resolved_by_demonstrated_success():
-    """Every misconception must be able to reach resolved.
-
-    A system that could only accumulate them would be building a permanent
-    record of somebody's worst moments.
-    """
+    """Every misconception must be able to reach resolved."""
     from tests.mastery_fixtures import resolved_misconception
 
     snapshot = mastery(resolved_misconception())
@@ -882,17 +797,14 @@ def test_resolving_a_confusion_keeps_its_history():
 
 
 def test_unresolved_confusion_reduces_the_estimate_but_not_without_limit():
-    """A student with several open confusions on a topic they are actively
-    learning is normal. An uncapped penalty would drive the estimate to zero
-    exactly when they are doing the work."""
+    """An uncapped penalty would hit zero exactly when the student is working."""
     policy = get_policy()
 
     assert policy.misconceptions.maximum_penalty <= 0.25
 
 
 def test_a_misconception_from_an_invalid_question_is_not_held_against_anyone():
-    """A confusion inferred from a broken question is an accusation the
-    evidence does not support."""
+    """A confusion inferred from a broken question is an accusation the"""
     snapshot = mastery(
         normalised(
             quiz_event(correct=True, days_ago=3),
@@ -951,11 +863,7 @@ def test_ageing_shows_up_as_reduced_confidence_rather_than_a_lower_estimate():
 
 
 def test_evidence_from_badly_read_material_counts_for_less():
-    """Source quality affects how much an observation tells you.
-
-    It does not affect whether the student was right, and confusing the two
-    would mark somebody down for their lecturer's photocopier.
-    """
+    """Source quality affects how much an observation tells you."""
     clean = mastery(normalised(quiz_event(correct=True, source_quality="high")))
     scanned = mastery(normalised(quiz_event(correct=True, source_quality="low")))
 
@@ -996,11 +904,7 @@ def test_a_question_the_gate_was_unsure_about_counts_for_less():
     "banned", ["grade", "iq", "intelligence", "ability", "predicted", "percentile"]
 )
 def test_a_snapshot_never_carries_a_judgement_about_the_person(banned):
-    """Mastery is an estimate of topic understanding.
-
-    It is not a grade, not a predicted exam score, and not a statement about
-    what someone is capable of.
-    """
+    """Mastery is an estimate of topic understanding."""
     snapshot = mastery(sustained_mastery())
 
     assert not any(banned in name for name in snapshot.model_dump())

@@ -1,31 +1,4 @@
-"""Assembling a course map proposal.
-
-The staged pipeline, in the order that lets cheap deterministic work settle
-before anything expensive runs:
-
-    snapshot sources -> parse outline -> harvest candidates -> classify scope
-    -> assess coverage -> read objectives and concepts -> tag past questions
-    -> propose dependencies -> flag duplicates -> reconcile with the confirmed
-    map
-
-Two shapes are worth knowing about.
-
-**Everything is rebuilt from retrieval chunks.** Source units are not persisted:
-Phase 1 produces them, Phase 2 chunks them, and only the chunks survive. Chunks
-keep the heading, the heading path, the locator and the material type verbatim,
-which is everything the structural rules need, so the units are reconstructed
-from them rather than re-reading files that may no longer be reachable.
-
-**Judgement is separated from retrieval.** `build_proposal` takes a callable
-that answers "how well is this topic covered", so every decision in this module
-can be tested without a database. `generate_proposal` is the thin wrapper that
-supplies the real one.
-
-The pipeline can create no topic that is not a heading, an outline entry or a
-slide title somewhere in the uploaded material. That is what makes the sparse
-content cases hold by construction: a slide reading "Addition / 1 + 1 = 2"
-yields the topic Addition, and Subtraction is nowhere in the bytes to be found.
-"""
+"""Assembling a course map proposal."""
 
 from __future__ import annotations
 
@@ -89,16 +62,7 @@ _FLAG_FOR_COVERAGE = {
 
 
 def unit_from_chunk(chunk: RetrievalChunk) -> SourceUnit:
-    """Rebuild a source unit from the chunk derived from it.
-
-    The chunk is lossy about unit boundaries and faithful about everything the
-    structural rules use: the text is verbatim, and the heading, locator and
-    material type are carried through unchanged.
-
-    The new UUID is not a problem, and is the reason topic identity is anchored
-    on `evidence_fingerprint` instead: a fingerprint names a place in a document,
-    so it is the same after reprocessing while every unit UUID has changed.
-    """
+    """Rebuild a source unit from the chunk derived from it."""
     locator = chunk.locator_values[0] if chunk.locator_values else None
     return SourceUnit(
         material_uuid=chunk.material_uuid,
@@ -122,11 +86,7 @@ def unit_from_chunk(chunk: RetrievalChunk) -> SourceUnit:
 def load_course_units(
     session: Session, course_uuid: UUID
 ) -> tuple[list[SourceUnit], set[UUID]]:
-    """Every active chunk for a course, as source units, plus the student's own.
-
-    Which materials the student uploaded themselves is read from the provenance
-    Laravel already sets at indexing time, rather than asked for again.
-    """
+    """Every active chunk for a course, as source units, plus the student's own."""
     chunks = session.scalars(
         select(RetrievalChunk)
         .where(
@@ -145,13 +105,7 @@ def load_course_units(
 
 
 def snapshot_hash(session: Session, course_uuid: UUID) -> str:
-    """A deterministic fingerprint of the material versions feeding a run.
-
-    Same snapshot and same generator version means the same map, so a rerun over
-    unchanged inputs returns the existing proposal rather than a second,
-    competing one. Built from the indexes rather than the chunks because the
-    index is what records the file hash and the versions that produced it.
-    """
+    """A deterministic fingerprint of the material versions feeding a run."""
     rows = session.execute(
         select(
             RetrievalIndex.material_uuid,
@@ -189,13 +143,7 @@ def _reference(unit: SourceUnit) -> SourceReference:
 
 
 def _modules(candidates: list[TopicCandidate]) -> list[ProposedModule]:
-    """Modules the material labelled for itself.
-
-    Only explicit MODULE/UNIT/WEEK labels become modules. Grouping topics the
-    lecturer never grouped is inference, and with no generation provider
-    configured it simply does not happen, which is why nothing here is marked
-    `is_ai_inferred`.
-    """
+    """Modules the material labelled for itself."""
     ordered: dict[str, ProposedModule] = {}
     for candidate in candidates:
         label = candidate.module_label
@@ -241,11 +189,7 @@ def build_proposal(
     source_snapshot_hash: str = "",
     embedding_model: str = "",
 ) -> CourseMapProposal:
-    """Turn a course's material into a reviewable proposal.
-
-    Pure apart from the coverage callable, so the whole pipeline can be exercised
-    without a database.
-    """
+    """Turn a course's material into a reviewable proposal."""
     outline_items = parse_outline(units)
     candidates, rejections = harvest_candidates(units, outline_items)
 
@@ -435,11 +379,7 @@ def generate_proposal(
 
 
 def find_reusable_proposal(session: Session, course_uuid: UUID, snapshot: str):
-    """An existing proposal for identical inputs at the same generator version.
-
-    The same idempotency rule Phase 2 applies to indexes: identical material,
-    processed by identical code, needs no second run.
-    """
+    """An existing proposal for identical inputs at the same generator version."""
     from app.course_intelligence.models import CourseMapProposalRow, ProposalState
 
     return session.scalars(

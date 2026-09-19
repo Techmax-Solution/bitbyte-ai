@@ -1,40 +1,4 @@
-"""The question quality gate.
-
-Eleven checks, and what stops a candidate becoming something a student is
-marked against.
-
-This is the most consequential gate in the product. A bad flashcard costs the
-student the seconds they spend on it; a bad *question* costs them marks they
-earned, and then those marks become evidence, and the evidence becomes a
-judgement about what they know and what they should study next. A wrongly keyed
-answer propagates all the way down that chain, and the student has no way to
-tell it happened.
-
-So the gate is strict, and every check records its own verdict rather than
-folding into one status. "Which gate rejected this" and "which gates never ran"
-are different questions, and a bare status answers neither.
-
-Three checks deserve their reasoning stated.
-
-**Citation** does not merely confirm the cited chunk exists. It confirms the
-cited chunk contains the answer. A question citing page 6 whose answer is on
-page 9 has a real reference pointing at the wrong place, which is worse than no
-reference: the student who checks it finds nothing and concludes the question
-is wrong.
-
-**Ambiguity** for a short answer asks whether the *source* settles the
-question. Where a passage makes two different claims that both answer the
-prompt, the rubric keys one of them and marks the other wrong - and the student
-who read the other sentence is penalised for reading carefully.
-
-**Answer leakage** gets two independent checks, because the statistical one
-misses the commonest shape: a declarative sentence stating the fact followed by
-a question asking for it.
-
-Nothing here calls a model. Every check is a measurable property of the
-candidate and the text behind it, which is what makes the verdicts stable
-between two students and explainable to one who disputes a mark.
-"""
+"""The question quality gate."""
 
 from __future__ import annotations
 
@@ -65,8 +29,7 @@ from app.tutor.schemas import ContentProvenance
 
 logger = structlog.get_logger(__name__)
 
-# A prompt with no interrogative focus. "What about normalization?" has many
-# defensible answers and keys one of them.
+# "What about normalization?" has many defensible answers and keys one.
 _VAGUE_PROMPT = re.compile(
     r"^\s*(what about|tell me about|discuss|anything about)\b", re.IGNORECASE
 )
@@ -94,12 +57,7 @@ _NUMERIC = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
 
 
 class QuestionBank:
-    """Questions already in play, for the duplicate check.
-
-    Holds both stored questions and candidates accepted earlier in the same
-    run, because a generation batch can duplicate itself as easily as it can
-    duplicate the bank.
-    """
+    """Questions already in play, for the duplicate check."""
 
     def __init__(self, policy: AssessmentPolicy) -> None:
         self.policy = policy
@@ -126,13 +84,7 @@ class QuestionBank:
         )
 
     def find(self, candidate: QuestionCandidate) -> tuple[UUID | None, float] | None:
-        """The closest equivalent already present, if any.
-
-        The fingerprint catches an exact re-ask; the similarity rules catch a
-        rewording. Both are needed: a fingerprint alone misses "which rows does
-        an INNER JOIN return" against "what does an INNER JOIN return", and
-        similarity alone is too blunt to trust on its own.
-        """
+        """The closest equivalent already present, if any."""
         quality = self.policy.quality
         prompt_keys = stems(candidate.prompt)
         answer_keys = stems(candidate.expected_answer)
@@ -179,8 +131,7 @@ def _support(answer: str, source_text: str) -> float:
     return len(answer_keys & stems(source_text)) / len(answer_keys)
 
 
-# Words that carry the logical force of a claim. Two options differing in any
-# of them are making different claims, however similar they read.
+# Two options differing in any of them make different claims.
 _POLARITY_WORDS = frozenset(
     "both either all every only no not never none without matching unmatched "
     "included excluded one two left right".split()
@@ -188,13 +139,7 @@ _POLARITY_WORDS = frozenset(
 
 
 def _polarity(text: str) -> frozenset[str]:
-    """The quantifier and negation words a statement uses.
-
-    The cheapest available proxy for what a claim asserts as opposed to what it
-    is about. "matches in both tables" and "matches in either table" share
-    every content word and differ entirely in meaning, and this is what tells
-    them apart.
-    """
+    """The quantifier and negation words a statement uses."""
     return frozenset(
         word for word in re.findall(r"[a-z]+", text.lower())
         if word in _POLARITY_WORDS
@@ -214,16 +159,7 @@ def _declarative_prefix(prompt: str) -> bool:
 def _competing_answers(
     candidate: QuestionCandidate, source_texts: dict[UUID, str], subject: str
 ) -> int:
-    """How many *other* defensible answers the source offers this prompt.
-
-    Counted only among claims the material makes with the same verb the prompt
-    asks about. That restriction is what makes the check usable: a passage
-    naturally says several things about its subject, and "INNER JOIN returns
-    rows..." alongside "an inner join narrows the output..." are not competing
-    answers to the same question. "A cursor returns one row" alongside "a
-    cursor returns a lock" are, and a rubric keying one of them penalises the
-    student who read the other sentence.
-    """
+    """How many *other* defensible answers the source offers this prompt."""
     from app.tutor.concepts import sentences
 
     own = split_predicate(candidate.source_sentence, subject)
@@ -261,12 +197,7 @@ def validate(
     supportable_skills: set[SkillType] | None = None,
     policy: AssessmentPolicy | None = None,
 ) -> QuestionValidation:
-    """Run every check and decide whether this question may be delivered.
-
-    `source_texts` maps chunk uuid to the text actually retrieved. Passing it
-    rather than re-searching keeps one retrieval per generation run and makes
-    the support checks exact.
-    """
+    """Run every check and decide whether this question may be delivered."""
     active = policy or get_policy()
     quality = active.quality
     checks: list[CheckResult] = []
@@ -288,8 +219,7 @@ def validate(
         if reason not in reasons:
             reasons.append(reason)
 
-    # A one-word answer is fine when it is a number or a boolean, and the
-    # support checks have to know which case they are in.
+    # Fine for a number or a boolean, and the support checks need to know which.
     boolean_answer = answer.strip(" .").lower() in {"true", "false"}
     numeric_answer = bool(_NUMERIC.match(answer.strip(" .")))
     cited_text = _cited_text(candidate, source_texts)
@@ -317,9 +247,7 @@ def validate(
                 "cites a chunk that was not retrieved",
             )
         else:
-            # Every citation has to point at material that supports the
-            # question. A real reference to the wrong page is worse than none:
-            # the student who checks it finds nothing.
+            # A real reference to the wrong page is worse than none.
             checked = candidate.explanation if boolean_answer else answer
             useless = [
                 ref
@@ -352,8 +280,7 @@ def validate(
             "no source text behind the citations",
         )
     else:
-        # A true/false answer is one word; its claim lives in the explanation,
-        # which is where the support has to be.
+        # One word, so its claim lives in the explanation, where support must be.
         checked = candidate.explanation if boolean_answer else answer
         support = _support(checked, cited_text)
         if boolean_answer and not candidate.explanation.strip():
@@ -429,9 +356,7 @@ def validate(
         QuestionType.WORKED,
         QuestionType.CODE_OUTPUT,
     }:
-        # A scenario question has to carry its own scenario. Referring to "the
-        # table above" when there is no table above makes it unanswerable for
-        # reasons the student cannot see.
+        # Referring to "the table above" when there is none is invisibly unanswerable.
         fail(
             ValidationCheck.COMPLETENESS,
             RejectionReason.INCOMPLETE,
@@ -503,12 +428,8 @@ def validate(
                     continue
                 if not (is_correct or other_correct):
                     continue
-                # Two options differing only in a quantifier - "both tables"
-                # against "either table" - are lexically almost identical and
-                # mean opposite things. That is the best distractor this
-                # material can produce, and rejecting it as a second correct
-                # answer would throw away the one option a student who half
-                # understands the rule would actually pick.
+                # The best distractor here; rejecting it discards the one option
+                # a student who half understands the rule would pick.
                 if _polarity(text) != _polarity(other):
                     continue
                 ambiguous = True
@@ -523,9 +444,7 @@ def validate(
     elif candidate.question_type is QuestionType.SHORT_ANSWER and not supplementary:
         competing = _competing_answers(candidate, source_texts, topic.title)
         if competing >= 1:
-            # The count already excludes restatements of the key, so one is
-            # enough: the material answers this question a second way and the
-            # rubric keys only the first.
+            # Restatements are already excluded, so one competing answer is enough.
             fail(
                 ValidationCheck.AMBIGUITY,
                 RejectionReason.AMBIGUOUS,
@@ -543,8 +462,7 @@ def validate(
     # --- 8. answer leakage --------------------------------------------------------
 
     if boolean_answer:
-        # Nothing to leak: the student still has to decide which of the two
-        # words the question offers is right.
+        # Nothing to leak: they still choose which of the two words is right.
         record(ValidationCheck.ANSWER_LEAKAGE, CheckOutcome.SKIPPED, "true/false")
     elif _declarative_prefix(prompt):
         fail(
@@ -573,10 +491,7 @@ def validate(
     for concept in topic.important_concepts:
         topic_keys |= stems(concept)
     question_keys = stems(prompt) | stems(answer)
-    # A question inherits the alignment of the sentence it was read out of. An
-    # arithmetic item asks "what is 2 + 2?" and never names the topic, and
-    # demanding that it do so would reject every numeric and code question the
-    # material supports.
+    # "What is 2 + 2?" never names its topic; demanding it would reject every one.
     inherited = bool(candidate.source_sentence) and bool(
         topic_keys & stems(candidate.source_sentence)
     )
@@ -623,9 +538,7 @@ def validate(
     if supportable_skills is not None and candidate.skill_type not in (
         supportable_skills
     ):
-        # The material is too thin to ask this kind of question honestly.
-        # Degrading the claim would be worse than refusing: a "hard
-        # application" question over one sentence has no answer in the course.
+        # Degrading the claim is worse than refusing: the answer is not in the course.
         fail(
             ValidationCheck.DIFFICULTY,
             RejectionReason.DIFFICULTY_MISMATCH,
@@ -664,8 +577,7 @@ def validate(
 
     # --- instruction-shaped content -----------------------------------------------
 
-    # A question is text the product authored. Text addressed to the system
-    # rather than to the student has no business in one, whatever put it there.
+    # Text addressed to the system has no business in one, whatever put it there.
     if looks_like_instruction(prompt) or looks_like_instruction(answer):
         fail(
             ValidationCheck.COMPLETENESS,
@@ -677,9 +589,7 @@ def validate(
 
     needs_review = False
     if has_conflict:
-        # The material genuinely says two things. A question whose key picks
-        # one silently is the false certainty this avoids; a person decides
-        # whether the disagreement itself is worth asking about.
+        # A key that picks one silently is false certainty; a person should decide.
         needs_review = True
         if RejectionReason.SOURCE_CONFLICT not in reasons:
             reasons.append(RejectionReason.SOURCE_CONFLICT)
@@ -720,13 +630,7 @@ def validate(
 def _confidence(
     checks: list[CheckResult], status: ValidationStatus
 ) -> QualityConfidence:
-    """How much the gate trusts its own verdict.
-
-    Warnings and skipped checks both lower it, and the second is the one worth
-    noticing: a question whose ambiguity was never assessed is not a question
-    known to be unambiguous, and the confidence is what carries that onto the
-    evidence.
-    """
+    """How much the gate trusts its own verdict."""
     if status is ValidationStatus.INVALID:
         return QualityConfidence.LOW
     warnings = sum(1 for check in checks if check.outcome is CheckOutcome.WARN)
@@ -739,11 +643,6 @@ def _confidence(
 
 
 def citations_resolve(refs, active_chunk_uuids: set[UUID]):
-    """Which of a question's citations still point at indexed material.
-
-    Returns the survivors and how many were dropped. A question that loses some
-    of its sources but keeps one is still grounded; one that loses all of them
-    has stopped being course-backed, whatever it still says.
-    """
+    """Which of a question's citations still point at indexed material."""
     kept = [ref for ref in refs if ref.chunk_uuid in active_chunk_uuids]
     return kept, len(refs) - len(kept)

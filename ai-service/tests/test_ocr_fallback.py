@@ -1,8 +1,4 @@
-"""OCR fallback tests.
-
-Use a fake provider rather than the real API: tests must not depend on
-credentials, cost money, or fail when a network is unavailable.
-"""
+"""OCR fallback tests."""
 
 from pathlib import Path
 

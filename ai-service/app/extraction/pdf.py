@@ -1,13 +1,4 @@
-"""PDF extraction.
-
-Reads text page by page, keeping the page number attached to every piece so
-citations resolve to something the student can actually open.
-
-Deliberately does NOT do OCR. A PDF of scanned images yields no text layer, and
-this extractor reports those pages as unreadable rather than guessing. OCR is a
-separate concern added later; silently returning nothing for a scanned page would
-let a course map claim coverage it does not have.
-"""
+"""PDF extraction."""
 
 from __future__ import annotations
 
@@ -30,20 +21,13 @@ from app.providers.ocr import OcrProvider, OcrUnavailable, get_ocr_provider
 
 logger = structlog.get_logger(__name__)
 
-# A page with fewer than this many characters is treated as having no usable
-# text. Deliberately low: a slide-style PDF page reading only "Addition / 1 + 1
-# = 2" is a legitimate teaching page at 19 characters, and discarding it would
-# lose real course content. The cost of carrying a thin page is far lower than
-# the cost of dropping one.
+# Deliberately low: a slide reading "Addition / 1 + 1 = 2" is real content at 19.
 MIN_USABLE_CHARS = 12
 
-# Below this ratio of alphabetic characters, the "text" is more likely to be
-# extraction noise from a scan than real prose.
+# Below this, the text is more likely scan noise than prose.
 MIN_ALPHA_RATIO = 0.55
 
-# How many lines from the top of a page to consider when looking for a
-# heading: deep enough to clear a running header and a section label,
-# shallow enough not to pull a phrase out of the body text.
+# Deep enough to clear a running header, shallow enough to miss body text.
 MAX_HEADING_SCAN_LINES = 6
 
 # Share of pages a line must appear on to count as running boilerplate.
@@ -58,27 +42,12 @@ _BLANK_LINES = re.compile(r"\n{3,}")
 _LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi"}
 
 
-# Invisible characters PDF text layers carry: zero-width space, zero-width
-# non-joiner and joiner, byte-order mark, and soft hyphen. They render as
-# nothing but break exact matching, so "inner<ZWSP>join" would never match a
-# search for "innerjoin".
+# Zero-width spaces and soft hyphens: they render as nothing and break matching.
 _INVISIBLE = re.compile("[​‌‍﻿­]")
 
 
 def _normalise(raw: str) -> str:
-    """Tidy extracted text without changing what it says.
-
-    PDF text layers carry hyphenation at line breaks, ligature codepoints,
-    invisible characters and ragged whitespace. Left alone these corrupt both
-    search and citations: a reader searching for "classification" would miss
-    "classi-\\nfication".
-
-    Unicode form is normalised to NFKC so text that looks identical also hashes
-    identically. Word and PDF exporters disagree about whether an accented
-    letter is one codepoint or a letter plus a combining mark, and without this
-    the same paragraph uploaded twice produces two different content hashes, so
-    duplicate detection silently fails.
-    """
+    """Tidy extracted text without changing what it says."""
     text = unicodedata.normalize("NFKC", raw)
     for ligature, replacement in _LIGATURES.items():
         text = text.replace(ligature, replacement)
@@ -92,11 +61,7 @@ def _normalise(raw: str) -> str:
 
 
 def _alpha_ratio(text: str) -> float:
-    """Share of non-space characters that are letters.
-
-    Scanned-page noise tends to be punctuation and stray symbols, so a low ratio
-    is a useful signal that the text layer is unreliable.
-    """
+    """Share of non-space characters that are letters."""
     meaningful = [c for c in text if not c.isspace()]
     if not meaningful:
         return 0.0
@@ -104,13 +69,7 @@ def _alpha_ratio(text: str) -> float:
 
 
 def score_confidence(text: str) -> float:
-    """How much to trust this page's extracted text, from 0.0 to 1.0.
-
-    Heuristic, and honest about being one. It cannot detect a scan that OCR
-    already turned into plausible-looking wrong words; it detects pages whose
-    text layer is obviously degraded. Real OCR confidence replaces this for
-    image-based material.
-    """
+    """How much to trust this page's extracted text, from 0.0 to 1.0."""
     if not text.strip():
         return 0.0
 
@@ -121,16 +80,12 @@ def score_confidence(text: str) -> float:
         # Scale down proportionally rather than cliff-edging to zero.
         confidence *= max(0.1, ratio / MIN_ALPHA_RATIO)
 
-    # Very short text gives the other signals little to work with, so trust it
-    # slightly less. Kept mild and reserved for genuinely tiny fragments: slide
-    # decks are legitimately terse, and penalising brevity as though it were bad
-    # reading would bar clean slides from backing assessment.
+    # Mild, and only for tiny fragments: slide decks are legitimately terse.
     stripped = text.strip()
     if len(stripped) < MIN_USABLE_CHARS * 1.5:
         confidence *= 0.85
 
-    # A high proportion of single characters separated by spaces ("T h i s")
-    # is a classic broken-text-layer signature.
+    # "T h i s" is a classic broken-text-layer signature.
     tokens = stripped.split()
     if len(tokens) > 10:
         singles = sum(1 for t in tokens if len(t) == 1 and t.isalpha())
@@ -143,16 +98,7 @@ def score_confidence(text: str) -> float:
 def _detect_heading(
     text: str, boilerplate: frozenset[str] | None = None
 ) -> str | None:
-    """Best-effort section label for a page.
-
-    Takes the first short line that is not running boilerplate and does not read
-    like prose. Wrong sometimes, which is why it is metadata rather than
-    something the citation depends on.
-
-    `boilerplate` holds lines that repeat across the document. Skipping them is
-    what stops a professionally formatted PDF reporting its running header as
-    the title of every page.
-    """
+    """Best-effort section label for a page."""
     boilerplate = boilerplate or frozenset()
 
     for line in text.split("\n")[:MAX_HEADING_SCAN_LINES]:
@@ -169,20 +115,12 @@ def _detect_heading(
 
 
 def _repeat_key(line: str) -> str:
-    """Key for spotting a line that repeats across pages.
-
-    Digits are stripped so "... | Product Vision 2" and "... 3" compare equal,
-    since a running header usually differs only by its page number.
-    """
+    """Key for spotting a line that repeats across pages."""
     return re.sub(r"\d+", "", line).strip().lower()
 
 
 def find_boilerplate(page_texts: list[str]) -> frozenset[str]:
-    """Lines near the top of most pages: running headers and footers.
-
-    Derived from the document itself rather than matched against known
-    templates, so it works on any layout without assuming anything about it.
-    """
+    """Lines near the top of most pages: running headers and footers."""
     if len(page_texts) < MIN_PAGES_FOR_REPEAT_DETECTION:
         return frozenset()
 
@@ -199,9 +137,7 @@ def find_boilerplate(page_texts: list[str]) -> frozenset[str]:
     return frozenset(key for key, count in counts.items() if count >= threshold)
 
 
-# Content-stream operators that draw something. A stream holding only setup
-# operators - a transform, a font selection, an empty text block - renders a
-# blank page, so their presence is not evidence that anything is there.
+# Setup operators alone render a blank page, so they are not evidence of content.
 _DRAWING_OPERATORS = (
     b" re",   # rectangle
     b" l\n",  # line to
@@ -215,13 +151,7 @@ _DRAWING_OPERATORS = (
 
 
 def _count_images(page) -> int:
-    """How many image XObjects a page carries.
-
-    Counted even when the page extracted text successfully, because a page can
-    read as a complete success while its diagram - often the actual point of the
-    page - is invisible to text extraction. Recording this is what lets the
-    system be honest about the limits of what it read.
-    """
+    """How many image XObjects a page carries."""
     try:
         xobjects = (page.get("/Resources") or {}).get("/XObject")
         if not xobjects:
@@ -236,18 +166,7 @@ def _count_images(page) -> int:
 
 
 def _page_render_kind(page) -> str:
-    """How a page renders, when it yields no extractable text.
-
-    Three very different problems look identical from the text layer:
-
-    - "blank": nothing is drawn at all. Usually a broken export. OCR would
-      recover nothing, so the fix is to re-export the file.
-    - "image": the page is a photograph or scan. OCR can recover the text.
-    - "vector_text": the characters were converted to outlines, typically by a
-      virtual printer. A human sees words, but the file contains no characters
-      at all - only line and curve commands. OCR can still read it, because it
-      renders as a picture of text.
-    """
+    """How a page renders, when it yields no extractable text."""
     try:
         resources = page.get("/Resources") or {}
         xobjects = resources.get("/XObject")
@@ -265,26 +184,19 @@ def _page_render_kind(page) -> str:
         if not any(op in data for op in _DRAWING_OPERATORS):
             return "blank"
 
-        # Path-drawing commands with no text operators anywhere: the glyphs were
-        # converted to outlines rather than kept as characters.
+        # Glyphs converted to outlines rather than kept as characters.
         has_paths = b" l\n" in data or b" c\n" in data
         has_text_ops = b"Tj" in data or b"TJ" in data
         if has_paths and not has_text_ops:
             return "vector_text"
         return "image"
     except Exception:  # noqa: BLE001 - a probe must never fail extraction
-        # Assume something is there: a wrong guess costs only a vaguer message,
-        # whereas guessing "blank" could hide a real page.
+        # A wrong guess costs a vaguer message; guessing "blank" could hide a real page.
         return "image"
 
 
 class PdfExtractor:
-    """Extracts text from PDFs one page at a time.
-
-    OCR runs only on pages that yield no text locally, and never on a document
-    that read cleanly. Testing on real files showed local extraction is both
-    free and higher-confidence than OCR wherever a text layer exists.
-    """
+    """Extracts text from PDFs one page at a time."""
 
     def __init__(self, ocr: OcrProvider | None = None) -> None:
         self._ocr = ocr
@@ -301,12 +213,7 @@ class PdfExtractor:
                                  MaterialType.PAST_QUESTIONS}
 
     def extract(self, data: bytes) -> ExtractionResult:
-        """Read every page, or explain precisely why the file cannot be read.
-
-        Raises ExtractionError for whole-file problems (encrypted, corrupt,
-        no pages). Individual unreadable pages are recorded in the result
-        instead, because the rest of the document is still useful.
-        """
+        """Read every page, or explain precisely why the file cannot be read."""
         reader = self._open(data)
         units: list[ExtractedUnit] = []
         unreadable: list[int] = []
@@ -314,9 +221,7 @@ class PdfExtractor:
         render_kinds: list[str] = []
         ocr_confidences: dict[int, float] = {}
 
-        # First pass: read every page. Headings are assigned afterwards, because
-        # recognising a running header needs the whole document - a line is only
-        # boilerplate if it repeats, which cannot be known from one page.
+        # Headings come after: a line is only boilerplate if it repeats across pages.
         pages: list[tuple[int, str]] = []
         for index, page in enumerate(reader.pages, start=1):
             try:
@@ -331,8 +236,7 @@ class PdfExtractor:
             if len(text) < MIN_USABLE_CHARS:
                 kind = _page_render_kind(page)
                 render_kinds.append(kind)
-                # Almost certainly a scanned or image-only page. Recorded as a
-                # gap rather than dropped silently.
+                # Recorded as a gap rather than dropped silently.
                 unreadable.append(index)
                 reasons[index] = {
                     "blank": "the page is blank",
@@ -347,9 +251,7 @@ class PdfExtractor:
 
             pages.append((index, text, _count_images(page), raw))
 
-        # Recover unreadable pages with OCR before deciding anything. Only
-        # pages that failed locally are sent, so a clean document costs nothing
-        # and a mostly-clean one is charged for its few bad pages.
+        # Only pages that failed locally are sent, so a clean document costs nothing.
         if unreadable and get_settings().ocr_enabled:
             recovered = self._recover_with_ocr(data, unreadable, render_kinds)
             for index, (text, confidence) in sorted(recovered.items()):
@@ -367,20 +269,15 @@ class PdfExtractor:
                     page_or_slide=index,
                     text=text,
                     raw_text=raw,
-                    # OCR reports its own calibrated confidence; the local
-                    # heuristic cannot judge text it did not read.
+                    # The local heuristic cannot judge text it did not read.
                     confidence=ocr_confidences.get(index, score_confidence(text)),
                     section=_detect_heading(text, boilerplate),
                     metadata={
                         "char_count": len(text),
                         "image_count": image_count,
-                        # A page carrying images may hold content that text
-                        # extraction cannot see, so downstream can treat its
-                        # coverage as incomplete rather than assuming the page
-                        # was fully understood.
+                        # Images may hold content extraction cannot see.
                         "has_unread_visuals": image_count > 0,
-                        # Marked so downstream can tell text the lecturer wrote
-                        # from text a machine read off a picture.
+                        # Lecturer-written text vs text read off a picture.
                         "from_ocr": index in ocr_confidences,
                     },
                 )
@@ -403,9 +300,7 @@ class PdfExtractor:
                 else "image"
             )
             if dominant == "vector_text":
-                # A virtual printer converted every character into line and
-                # curve commands. A human sees words; the file contains no
-                # characters at all. OCR can read it, plain extraction cannot.
+                # Characters became line and curve commands. Only OCR can read it.
                 raise ExtractionError(
                     code="text_saved_as_shapes",
                     detail=(
@@ -416,8 +311,7 @@ class PdfExtractor:
                     ),
                 )
             if dominant == "blank":
-                # Every page is empty: not a scan, so OCR would recover nothing.
-                # Usually a broken export, e.g. a failed "Print to PDF".
+                # Not a scan, so OCR recovers nothing. Usually a failed "Print to PDF".
                 raise ExtractionError(
                     code="blank_document",
                     detail=(
@@ -445,12 +339,7 @@ class PdfExtractor:
     def _recover_with_ocr(
         self, data: bytes, unreadable: list[int], render_kinds: list[str]
     ) -> dict[int, tuple[str, float]]:
-        """OCR the pages local extraction could not read.
-
-        Returns only pages that actually produced text. A page OCR cannot read
-        either - a photograph, a pure diagram - stays an honest gap rather than
-        being filled with nothing.
-        """
+        """OCR the pages local extraction could not read."""
         # A blank page has nothing to read; sending it would only cost money.
         if render_kinds and all(kind == "blank" for kind in render_kinds):
             return {}
@@ -506,8 +395,7 @@ class PdfExtractor:
             ) from exc
 
         if reader.is_encrypted:
-            # Some PDFs are encrypted with an empty owner password and can be
-            # opened; a real user password cannot be guessed and must not be.
+            # An empty owner password opens; a real one must not be guessed.
             try:
                 if reader.decrypt("") == 0:
                     raise ExtractionError(code="password_protected_pdf")
@@ -522,8 +410,7 @@ class PdfExtractor:
         if page_count == 0:
             raise ExtractionError(code="empty_pdf", detail="Document has no pages")
 
-        # Checked before any text is read, so a 900-page textbook is rejected in
-        # milliseconds rather than after parsing every page.
+        # Checked first, so a 900-page textbook is rejected in milliseconds.
         if page_count > settings.max_pages:
             raise ExtractionError(
                 code="document_too_long",

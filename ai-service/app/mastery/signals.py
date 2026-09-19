@@ -1,22 +1,4 @@
-"""How much one observation is worth, and what a set of them shows.
-
-Two layers.
-
-**Weighting one event.** Each piece of evidence gets a weight saying how
-*informative* it is - not how well the student did, which is a separate number.
-The weight is a product of named factors, each computed by its own small
-function so that a disputed estimate can be taken apart factor by factor rather
-than defended as a whole.
-
-**Reading a set of them.** The aggregate signals are what the state gates are
-built on: how varied the evidence is, how much of it was unaided, whether any of
-it survived a delay, whether the student has been right repeatedly across days
-rather than repeatedly in one sitting.
-
-Keeping these separate from the state decision is deliberate. The signals say
-what the evidence contains; `engine.py` decides what that means. Mixing the two
-produces a function nobody can test in pieces.
-"""
+"""How much one observation is worth, and what a set of them shows."""
 
 from __future__ import annotations
 
@@ -47,12 +29,7 @@ APPLICATION_SKILLS = frozenset(
 def validity_factor(
     evidence: LearningEvidence, policy: MasteryPolicy
 ) -> tuple[float, str]:
-    """How much a piece of evidence counts given its standing.
-
-    Returns the factor and, when it is zero, the reason - because "excluded and
-    why" is what makes a snapshot auditable. Silently dropping evidence is how
-    a student ends up unable to find out why their estimate moved.
-    """
+    """How much a piece of evidence counts given its standing."""
     weights = policy.weights
 
     if evidence.is_supplementary:
@@ -65,26 +42,12 @@ def validity_factor(
 
 
 def source_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float:
-    """How much weight this kind of activity carries.
-
-    A scored quiz answer is the strongest observation the product makes; a
-    flashcard tap is the weakest. This is where Phase 6's rule - that a
-    flashcard response is weak evidence by itself - becomes arithmetic.
-    """
+    """How much weight this kind of activity carries."""
     return policy.weights.source_factors.get(evidence.evidence_source, 0.5)
 
 
 def quality_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float:
-    """How trustworthy the material and the question behind it were.
-
-    Both, multiplied. A well-built question on a badly-scanned page and a shaky
-    question on a clean page are each compromised, and for different reasons.
-
-    This scales how much the observation *tells you*, not whether the student
-    was right. Source authority and student performance are different things,
-    and confusing them would mean marking somebody down for their lecturer's
-    photocopier.
-    """
+    """How trustworthy the material and the question behind it were."""
     weights = policy.weights
     material = weights.source_quality_factors.get(evidence.source_quality, 0.8)
     question = weights.question_quality_factors.get(evidence.question_quality, 0.85)
@@ -100,12 +63,7 @@ def skill_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float:
 
 
 def independence_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float:
-    """How much of the answer the student produced themselves.
-
-    Hints and retries both reduce it, and neither reduces it to nothing. A
-    student who worked through a hard question with help has demonstrated
-    something real; treating that as worthless would teach them not to ask.
-    """
+    """How much of the answer the student produced themselves."""
     weights = policy.weights
     factor = weights.hint_factors.get(evidence.hint_level, 1.0)
 
@@ -119,12 +77,7 @@ def independence_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> fl
 def recency_factor(
     evidence: LearningEvidence, now: datetime, policy: MasteryPolicy
 ) -> float:
-    """How much influence evidence keeps as it ages.
-
-    Exponential decay by half-life, floored. The floor is the important part:
-    knowledge does not vanish because nobody asked about it, so old evidence
-    keeps some weight forever and its age shows up mainly as reduced confidence.
-    """
+    """How much influence evidence keeps as it ages."""
     recency = policy.recency
     age_days = max(0.0, (now - evidence.occurred_at).total_seconds() / 86400.0)
     decayed = 0.5 ** (age_days / recency.half_life_days)
@@ -132,12 +85,7 @@ def recency_factor(
 
 
 def retrieval_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float:
-    """What the spacing of a retrieval says about retention.
-
-    Answering again five minutes after being corrected is relearning. Answering
-    a week later is remembering. Counting them the same is how a deck-tapping
-    session starts to look like durable knowledge.
-    """
+    """What the spacing of a retrieval says about retention."""
     weights = policy.weights
     if evidence.same_session_repeat:
         return weights.same_session_repeat_factor
@@ -149,12 +97,7 @@ def retrieval_factor(evidence: LearningEvidence, policy: MasteryPolicy) -> float
 def weigh(
     evidence: LearningEvidence, now: datetime, policy: MasteryPolicy
 ) -> EvidenceContribution:
-    """What one observation contributes, with every factor kept.
-
-    The factors are stored rather than collapsed into the product because
-    "why did this answer count for so little" has to be answerable, and a
-    single number cannot answer it.
-    """
+    """What one observation contributes, with every factor kept."""
     accuracy = evidence.normalized_accuracy
     if accuracy is None:
         return EvidenceContribution(
@@ -203,12 +146,7 @@ def weigh(
 
 @dataclass(frozen=True)
 class AggregateSignals:
-    """What a body of evidence contains.
-
-    Descriptive only. Nothing here decides a state; these are the facts the
-    state gates are checked against, and keeping them separate is what makes
-    both halves testable.
-    """
+    """What a body of evidence contains."""
 
     total_weight: float = 0.0
     weighted_accuracy: float = 0.0
@@ -241,12 +179,7 @@ class AggregateSignals:
 
     @property
     def varieties(self) -> int:
-        """How many genuinely different ways the student has been asked.
-
-        The maximum rather than the sum: three question types inside one quiz
-        is one kind of situation, and adding the counts would let a single
-        sitting look like broad evidence.
-        """
+        """How many genuinely different ways the student has been asked."""
         return max(
             self.distinct_sources,
             self.distinct_skill_types,
@@ -255,11 +188,7 @@ class AggregateSignals:
 
     @property
     def hint_dependent_share(self) -> float:
-        """Share of successes that needed help.
-
-        90% accuracy reached mostly after hints is not the same demonstration
-        as 90% reached unaided, and this is the number that says so.
-        """
+        """Share of successes that needed help."""
         successes = self.independent_successes + self.hinted_successes
         if not successes:
             return 0.0
@@ -279,13 +208,7 @@ def summarise(
     now: datetime,
     policy: MasteryPolicy,
 ) -> AggregateSignals:
-    """Read a body of evidence into the facts the gates need.
-
-    The weighted accuracy is the score's basis: each answer's correctness,
-    weighted by how informative that answer was. Everything else describes the
-    shape of the evidence, which is what stops a good mean from being mistaken
-    for a good understanding.
-    """
+    """Read a body of evidence into the facts the gates need."""
     by_uuid = {c.evidence_uuid: c for c in contributions}
     recent_cutoff = now - timedelta(days=policy.recency.recent_window_days)
 
@@ -362,9 +285,8 @@ def summarise(
 
     weighted_accuracy = weighted_sum / total_weight if total_weight else 0.0
 
-    # Weighted spread of the accuracies. A student alternating right and wrong
-    # has produced a less certain picture than one answering consistently, even
-    # at the same mean, and confidence should reflect that.
+    # Alternating right and wrong is less certain than answering steadily,
+    # even at the same mean, and confidence should reflect that.
     if total_weight > 0 and len(counted) > 1:
         variance = sum(
             weight * (accuracy - weighted_accuracy) ** 2 for weight, accuracy in counted

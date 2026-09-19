@@ -1,24 +1,4 @@
-"""Course map persistence.
-
-The service stores **proposals**. Laravel stores the **confirmed** map, and that
-division is the same one Phase 2 drew: the service owns its derived artefacts
-and never the canonical record.
-
-What the tables buy, given that Laravel owns the answer:
-
-- **Idempotency.** A snapshot hash over the exact material versions that fed a
-  run means regenerating over unchanged inputs returns the existing proposal
-  rather than a second competing one.
-- **Audit.** When a student asks why a topic appeared, the proposal that
-  produced it is still there, with its generator version and the evidence it
-  cited.
-- **Diffing.** A new proposal is compared against what was confirmed, and
-  keeping the previous proposal makes it possible to say what the service itself
-  changed its mind about.
-
-`Base` is shared with `app.retrieval.models` so both live in one schema and one
-`create_all`, rather than two halves of a database that can drift apart.
-"""
+"""Course map persistence."""
 
 from __future__ import annotations
 
@@ -48,12 +28,7 @@ def utc_now() -> datetime:
 
 
 class ProposalState(str, Enum):
-    """Lifecycle of a stored proposal.
-
-    Distinct from the `ProposalStatus` in the contract: that one describes where
-    the student is in reviewing it, this one describes whether the row is the
-    current answer for its course.
-    """
+    """Lifecycle of a stored proposal."""
 
     GENERATING = "generating"
     READY = "ready"
@@ -76,8 +51,7 @@ class CourseMapProposalRow(Base):
     )
     proposal_version: Mapped[int] = mapped_column(Integer, default=1)
 
-    # The exact material versions this run saw. Two runs with the same hash and
-    # the same generator version must produce the same map, which is what makes
+    # Same hash and generator version must give the same map, which makes
     # regeneration free rather than merely fast.
     source_snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     generator_version: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -109,8 +83,7 @@ class CourseMapProposalRow(Base):
     )
 
     __table_args__ = (
-        # The idempotency lookup, and the "current proposal for this course"
-        # lookup, are the only two queries this table serves.
+        # The idempotency lookup and "current proposal" are the only queries here.
         Index(
             "ix_proposals_snapshot",
             "course_uuid",
@@ -147,13 +120,7 @@ class ProposedModuleRow(Base):
 
 
 class ProposedTopicRow(Base):
-    """A topic, as one run proposed it.
-
-    `origin_key` is the column that makes a student's rename survivable. It is
-    written here, returned to Laravel, and expected back on the confirmed topic;
-    without that round trip, a rename is only protected by the weaker
-    evidence-overlap match.
-    """
+    """A topic, as one run proposed it."""
 
     __tablename__ = "proposed_topics"
 
@@ -183,9 +150,7 @@ class ProposedTopicRow(Base):
     is_ai_inferred: Mapped[bool] = mapped_column(Boolean, default=False)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
 
-    # Stable pointers to where the topic was found. Unlike source unit UUIDs
-    # these survive reprocessing, so they can still recognise the topic after a
-    # material is read again.
+    # Unlike source unit UUIDs these survive reprocessing.
     evidence_fingerprints: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     source_refs: Mapped[list[dict]] = mapped_column(JSONB, default=list)
     coverage_json: Mapped[dict] = mapped_column(JSONB, default=dict)

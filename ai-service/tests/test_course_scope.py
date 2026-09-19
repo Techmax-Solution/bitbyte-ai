@@ -1,9 +1,4 @@
-"""Scope classification.
-
-Scope is about authority, not volume: who said this topic is on the course. The
-tests below protect the ordering of that authority, and above all that the
-student sits at the top of it.
-"""
+"""Scope classification."""
 
 from uuid import UUID, uuid4
 
@@ -90,11 +85,7 @@ def test_a_syllabus_entry_confirms_scope() -> None:
 
 
 def test_a_lecture_heading_is_probable_not_confirmed() -> None:
-    """Teaching something is weaker than declaring it.
-
-    Lecturers cover background and asides that the course never assesses, so a
-    heading cannot carry the authority of a syllabus.
-    """
+    """Teaching something is weaker than declaring it."""
     topic = candidate("Bitwise Tricks")
     context = build_context([declared("Multiplication")], [topic])
 
@@ -128,11 +119,7 @@ def test_a_topic_the_system_grouped_itself_can_never_be_confirmed() -> None:
 
 
 def test_an_exclusion_survives_new_material_under_the_original_title() -> None:
-    """The mandatory exclusion case, at the scope layer.
-
-    A student who removed a topic must not have it reinstated because a fresh
-    upload happens to name it again.
-    """
+    """The mandatory exclusion case, at the scope layer."""
     topic = candidate(
         "Multiplication",
         origin=TopicOrigin.OUTLINE_LIST_ITEM,
@@ -188,12 +175,7 @@ def test_a_topic_the_student_kept_is_untouched_by_exclusion_matching() -> None:
 
 
 def test_a_spelling_variant_is_flagged_rather_than_promoted() -> None:
-    """The duplicate case, seen from the scope side.
-
-    Upgrading to confirmed_scope would mean acting on a fuzzy match, which is
-    one step from silently collapsing two titles into whichever spelling the
-    system preferred.
-    """
+    """The duplicate case, seen from the scope side."""
     topic = candidate("Database Normalization")
     context = build_context([declared("Database Normalisation")], [topic])
 
@@ -229,11 +211,7 @@ def test_a_candidate_with_no_evidence_is_unknown() -> None:
 
 
 def test_an_outline_that_parsed_to_nothing_is_not_treated_as_a_syllabus() -> None:
-    """A two-column PDF that extracted badly declares nothing.
-
-    Counting it as a complete syllabus would mark every genuine topic as
-    undeclared, which reads as a finding rather than as a failed parse.
-    """
+    """A two-column PDF that extracted badly declares nothing."""
     topic = candidate("Multiplication")
     context = build_context([], [topic])
 

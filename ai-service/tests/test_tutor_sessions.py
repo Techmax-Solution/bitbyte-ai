@@ -1,12 +1,4 @@
-"""Tutor acceptance tests.
-
-The twenty-five cases the specification names as mandatory, in its order.
-
-Each is a way the product fails if it is not guarded. Most are variations on
-one theme: the tutor must know the difference between what the uploaded
-material can support and what a language model happens to know about the
-subject, and it must say so rather than filling the gap fluently.
-"""
+"""Tutor acceptance tests."""
 
 from __future__ import annotations
 
@@ -71,12 +63,7 @@ def active_interaction(state, subject, evidence):
 
 
 def advance_to_interaction(state, subject, evidence):
-    """Walk to the first question that is actually marked.
-
-    Activation steps ask what the student already knows and are deliberately
-    unmarked, so they are answered and passed rather than treated as the
-    interaction under test.
-    """
+    """Walk to the first question that is actually marked."""
     for _ in range(14):
         step = tutor_session._active_step(state)
         if step is None:
@@ -96,11 +83,7 @@ def advance_to_interaction(state, subject, evidence):
 
 
 def test_a_grounded_lesson_has_objective_explanation_citation_and_check() -> None:
-    """The happy path, and the shape every lesson must have.
-
-    Not merely "content was produced": a lesson missing its objective is a page
-    of text, and one missing its interaction is a document with a next button.
-    """
+    """The happy path, and the shape every lesson must have."""
     subject = topic(concepts=["join condition"])
     request, evidence, started = start(subject, [result(INNER_JOIN_WITH_EXAMPLE)])
 
@@ -142,12 +125,7 @@ def test_a_lesson_step_is_short() -> None:
 
 
 def test_a_slide_holding_only_the_word_does_not_become_a_lesson() -> None:
-    """A heading is not teaching material.
-
-    The slide reads "Multiplication". Generating a multiplication lesson from
-    it would be the product's defining failure: fluent, well-cited and
-    unsupported by anything the lecturer wrote.
-    """
+    """A heading is not teaching material."""
     subject = topic(title="Multiplication")
     _, _, started = start(subject, [result(MULTIPLICATION_MENTION)])
 
@@ -162,11 +140,7 @@ def test_a_slide_holding_only_the_word_does_not_become_a_lesson() -> None:
 
 
 def test_a_topic_in_scope_but_not_taught_says_so_differently() -> None:
-    """Scope and coverage are different facts and need different sentences.
-
-    "Your course does not cover this" and "your course covers this and you have
-    not uploaded the material" send the student to different places.
-    """
+    """Scope and coverage are different facts and need different sentences."""
     subject = topic(title="Multiplication", coverage_status="missing")
     _, _, started = start(
         subject,
@@ -183,12 +157,7 @@ def test_a_topic_in_scope_but_not_taught_says_so_differently() -> None:
 
 
 def test_multiplication_is_refused_when_only_addition_is_taught() -> None:
-    """The specification's own example.
-
-    Retrieval returns the addition page because arithmetic vocabulary overlaps.
-    Without the gate, that near miss becomes a confident lesson citing a page
-    about something else.
-    """
+    """The specification's own example."""
     subject = topic(title="Multiplication")
     _, _, started = start(subject, [result(ADDITION_ONLY)])
 
@@ -210,12 +179,7 @@ def test_a_refused_lesson_fabricates_no_citation() -> None:
 
 
 def test_supplementary_mode_offers_general_knowledge_as_an_option() -> None:
-    """Explicit, opt-in, and never presented as the course.
-
-    The student asked for background knowledge. They get it as an available
-    action rather than silently mixed into a lesson that claims to be their
-    lecturer's.
-    """
+    """Explicit, opt-in, and never presented as the course."""
     subject = topic(title="Multiplication")
     _, _, started = start(
         subject,
@@ -283,11 +247,7 @@ def test_supplementary_answers_are_not_evidence_about_the_course() -> None:
 
 
 def test_explain_simpler_keeps_the_meaning() -> None:
-    """Simplification that drops the qualifier is not simpler, it is wrong.
-
-    "Normalization means making tables smaller" reads more easily than the
-    original and will lose the student marks.
-    """
+    """Simplification that drops the qualifier is not simpler, it is wrong."""
     from app.tutor import quick_actions
 
     subject = topic(title="Normalization")
@@ -311,10 +271,7 @@ def test_explain_simpler_keeps_the_meaning() -> None:
 
 
 def test_a_generated_example_is_labelled_as_generated() -> None:
-    """A constructed example may use new values and never a new concept.
-
-    And it is never cited to a page, because it did not appear on one.
-    """
+    """A constructed example may use new values and never a new concept."""
     from app.tutor import quick_actions
 
     subject = topic(title="Addition")
@@ -415,10 +372,7 @@ def test_a_partial_answer_is_not_treated_as_wrong() -> None:
 
 
 def test_a_repeated_confusion_triggers_repair_not_another_hint() -> None:
-    """Two wrong attempts showing the same misunderstanding is a pattern.
-
-    A pattern needs contrast, not a third rephrasing of the same question.
-    """
+    """Two wrong attempts showing the same misunderstanding is a pattern."""
     subject = topic(title="LEFT JOIN", concepts=["INNER JOIN"])
     _, evidence, started = start(
         subject, [result(LEFT_JOIN), result(INNER_JOIN, page=8)]

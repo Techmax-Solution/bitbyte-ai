@@ -1,17 +1,4 @@
-"""Course map endpoints.
-
-Internal only: Laravel calls these, the frontend never does.
-
-Everything returned here is a *proposal*. Nothing on these routes confirms
-anything, and the service has no endpoint that could: confirming is Laravel's
-job, and a student's decision reaches this service only as input to
-`/course-map/diff`.
-
-Generation is offered both ways round. `/propose` runs it inline, which suits a
-course of a few dozen topics, and the `course_map_generation` job type runs the
-same code in the background when a course is large enough that a request should
-not wait for it.
-"""
+"""Course map endpoints."""
 
 from uuid import UUID
 
@@ -30,12 +17,7 @@ router = APIRouter(prefix="/course-map", tags=["course-map"])
 
 
 class ProposeRequest(BaseModel):
-    """Ask for a course map.
-
-    `confirmed_map` is optional and should be sent whenever the student has
-    already confirmed one. Without it the service cannot honour their renames or
-    exclusions, because it has no way to know about them.
-    """
+    """Ask for a course map."""
 
     course_uuid: UUID
     confirmed_map: ConfirmedMap | None = None
@@ -58,12 +40,7 @@ class ProposalResponse(BaseModel):
 
 @router.post("/propose", dependencies=[Depends(require_internal_auth)])
 async def propose_course_map(request: ProposeRequest) -> ProposalResponse:
-    """Generate a course map proposal from everything indexed for a course.
-
-    A course with nothing indexed yet returns an empty proposal carrying a
-    warning rather than an error. Having no material is an ordinary state of a
-    new course, not a failure of the request.
-    """
+    """Generate a course map proposal from everything indexed for a course."""
     with session_scope() as session:
         proposal = generate_proposal(
             session, request.course_uuid, request.confirmed_map
@@ -77,11 +54,7 @@ async def propose_course_map(request: ProposeRequest) -> ProposalResponse:
 
 @router.post("/diff", dependencies=[Depends(require_internal_auth)])
 async def diff_course_map(request: DiffRequest) -> ProposalResponse:
-    """Regenerate and report what changed against the confirmed map.
-
-    Nothing is persisted. This answers "what should I tell the student has
-    changed", and the student's answer to that comes back through Laravel.
-    """
+    """Regenerate and report what changed against the confirmed map."""
     with session_scope() as session:
         proposal = generate_proposal(session, request.course_uuid)
         reconcile(proposal, request.confirmed_map)

@@ -1,20 +1,4 @@
-"""Material processing pipeline.
-
-Turns an uploaded file into source units: traceable portions of the original
-document, each carrying enough provenance for a later citation to resolve.
-
-    Original file -> Source units -> (Phase 2) Retrieval chunks -> Embeddings
-
-Source units are deliberately NOT retrieval chunks. They preserve the document
-as it is, so a change of chunking strategy is a re-chunk rather than a
-re-extraction. Chunking lives in app.retrieval and reads from this layer.
-
-The rule this module enforces above all others: it records what the document
-says, never what a model knows. No step here calls a language model, so a slide
-reading "Addition / 1 + 1 = 2" cannot become anything else. Decomposing that
-into subtraction or multiplication is inference, belongs to Course Intelligence,
-and must be labelled as inference there.
-"""
+"""Material processing pipeline."""
 
 from __future__ import annotations
 
@@ -53,8 +37,7 @@ _EXTRACTORS = (
 )
 
 
-# How each material type locates its content. Claiming a page number for a
-# format that has none would fabricate a citation, so DOCX locates by section.
+# Claiming a page number for a format without one fabricates a citation.
 _LOCATORS = {
     MaterialType.PPTX: LocatorType.SLIDE,
     MaterialType.DOCX: LocatorType.SECTION,
@@ -63,26 +46,12 @@ _LOCATORS = {
 
 
 def file_hash(data: bytes) -> str:
-    """Fingerprint of the uploaded file, for duplicate detection.
-
-    Laravel decides what to do about a duplicate: keep both, replace, cancel.
-    This service only reports the fact.
-    """
+    """Fingerprint of the uploaded file, for duplicate detection."""
     return hashlib.sha256(data).hexdigest()
 
 
 def detect_format(data: bytes) -> MaterialType | None:
-    """The file's real format, read from its bytes rather than its label.
-
-    Necessary because `MaterialType` conflates *format* with *role*: a course
-    outline may arrive as a PDF, a Word document or a slide deck. Selecting an
-    extractor from the declared type alone sent every non-PDF syllabus to the
-    PDF extractor, which failed with `corrupt_pdf` - an error that tells the
-    student nothing about what actually went wrong.
-
-    Returns None when the format is unrecognised, so the caller can fall back to
-    what was declared rather than guessing.
-    """
+    """The file's real format, read from its bytes rather than its label."""
     if data.startswith(b"%PDF"):
         return MaterialType.PDF
 
@@ -115,12 +84,7 @@ def detect_format(data: bytes) -> MaterialType | None:
 
 
 def get_extractor(material_type: MaterialType, data: bytes | None = None):
-    """Return the extractor for a material, or None if unsupported.
-
-    When the bytes are available the real format decides, because that is what
-    the extractor actually has to parse. The declared type only carries the
-    material's role and must not pick the parser.
-    """
+    """Return the extractor for a material, or None if unsupported."""
     if data:
         detected = detect_format(data)
         if detected is not None:
@@ -145,18 +109,9 @@ def to_source_units(
     material_uuid: UUID,
     material_type: MaterialType | None = None,
 ) -> list[SourceUnit]:
-    """Convert extracted units into traceable source units.
-
-    `material_type` is the type the caller declared, and it wins over the one
-    the extractor reports. `MaterialType` carries two different things: a
-    *format* (pdf, pptx, docx, image) and a *role* (course_outline,
-    past_questions). An extractor only knows the format it just parsed, so a
-    syllabus uploaded as a PDF would come back labelled `pdf` and lose the role
-    entirely - and with it any way to tell a syllabus from a lecture.
-    """
+    """Convert extracted units into traceable source units."""
     declared = material_type or result.material_type
-    # Locators still follow the format, since that is what determines whether
-    # content is addressed by page, slide or section.
+    # The format determines whether content is addressed by page, slide or section.
     locator_type = _LOCATORS.get(result.material_type, LocatorType.PAGE)
     units: list[SourceUnit] = []
 
@@ -170,8 +125,7 @@ def to_source_units(
                 course_uuid=course_uuid,
                 material_type=declared,
                 locator_type=locator_type,
-                # A DOCX section ordinal is not a page a reader can turn to, so
-                # it is not offered as a locator value.
+                # A section ordinal is not a page, so no locator value is offered.
                 locator_value=(
                     None
                     if locator_type is LocatorType.SECTION
@@ -274,12 +228,7 @@ def process_material(
     material_uuid: UUID,
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
 ) -> tuple[list[SourceUnit], ProcessedDocument]:
-    """Extract a file into source units and a document-level summary.
-
-    Raises ExtractionError when the file cannot be read at all. A partial result
-    returns normally: the readable portions are still worth having, and the gaps
-    are named on the document.
-    """
+    """Extract a file into source units and a document-level summary."""
     units, document, _ = process_and_describe(
         data, material_type, course_uuid, material_uuid, provenance_type
     )
@@ -293,11 +242,7 @@ def process_and_describe(
     material_uuid: UUID,
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
 ) -> tuple[list[SourceUnit], ProcessedDocument, ExtractionResult]:
-    """Process a material and also return the raw extraction result.
-
-    The extraction result carries the per-gap reasons that summarise() renders,
-    which the document-level summary deliberately does not duplicate.
-    """
+    """Process a material and also return the raw extraction result."""
     extractor = get_extractor(material_type, data)
     if extractor is None:
         raise ExtractionError(
@@ -315,12 +260,7 @@ def to_chunks(
     units: list[SourceUnit],
     provenance_type: ProvenanceType = ProvenanceType.LECTURER_SOURCE,
 ) -> list[Chunk]:
-    """Derive citable retrieval chunks from source units.
-
-    The seam between the two layers. Splitting lives in app.retrieval.chunking;
-    this converts its drafts into the Chunk contract shared with Laravel, so a
-    change of chunking strategy never requires re-reading the original file.
-    """
+    """Derive citable retrieval chunks from source units."""
     from uuid import uuid4
 
     from app.core.schemas import SourceRef
@@ -336,8 +276,7 @@ def to_chunks(
                 source=SourceRef(
                     material_uuid=draft.material_uuid,
                     material_type=_material_type_of(units, draft.material_uuid),
-                    # A DOCX has no page a reader can turn to, so its citation
-                    # resolves by heading path instead of a fabricated number.
+                    # No page to turn to, so the citation resolves by heading path.
                     page_or_slide=(
                         None
                         if draft.locator_type is _LocatorType.SECTION
@@ -372,11 +311,7 @@ def _material_type_of(units: list[SourceUnit], material_uuid: UUID) -> MaterialT
 
 
 def summarise(document: ProcessedDocument, result: ExtractionResult) -> dict:
-    """Build the job result Laravel stores and renders.
-
-    Reports gaps by name and reason, not just as a count: the student must be
-    able to see which part of their material failed and why.
-    """
+    """Build the job result Laravel stores and renders."""
     return {
         "processing_status": document.processing_status.value,
         "extractor_version": document.extractor_version,
@@ -390,8 +325,7 @@ def summarise(document: ProcessedDocument, result: ExtractionResult) -> dict:
         "failed_locators": document.failed_locators,
         "gap_descriptions": result.describe_gaps(),
         "warnings": document.warnings,
-        # Objective measurements only. Whether a topic is adequately covered is
-        # a Course Intelligence decision, not an extraction one.
+        # Adequacy is a Course Intelligence decision, not an extraction one.
         "statistics": document.statistics.model_dump(),
         "text_density": document.statistics.text_density,
         "duration_seconds": document.duration_seconds,

@@ -1,22 +1,4 @@
-"""Assessment endpoint contract and evaluation harness.
-
-Three things here that the unit tests cannot see.
-
-**The routes are authenticated like every other internal route.** Laravel calls
-this service and nothing else does, and an assessment endpoint left open is an
-answer key left open.
-
-**The shapes round-trip.** Every attempt call hands back a snapshot that has to
-come back on the next one. If it cannot survive JSON, nothing works, and it
-fails in the middle of somebody's quiz rather than at start-up.
-
-**The golden set is measured, not eyeballed.** The harness runs the whole
-fixture set through generation and marking and computes the quality numbers. The
-point is not that they are good; it is that they exist and are computed the same
-way every time, so that when a model is wired into question phrasing the
-regression shows up as a number moving rather than as a student being told their
-misconception was right.
-"""
+"""Assessment endpoint contract and evaluation harness."""
 
 from __future__ import annotations
 
@@ -115,11 +97,7 @@ def test_a_wrong_key_is_refused(client) -> None:
 
 
 def test_the_policy_route_reports_the_rules_in_force(client, auth) -> None:
-    """A question validated last term stays explainable.
-
-    A disputed mark is re-checked against the rules that produced it rather
-    than the rules in force when the complaint arrived.
-    """
+    """A question validated last term stays explainable."""
     body = client.get("/api/v1/assessments/policy", headers=auth).json()
 
     assert body["assessment_policy_version"]
@@ -246,10 +224,7 @@ def test_the_key_is_released_once_the_attempt_is_submitted(client, auth) -> None
 def test_the_answers_endpoint_returns_a_record_and_a_student_view(
     client, auth
 ) -> None:
-    """Laravel owns the record, so it is told the real mark.
-
-    `student_view` is the one to forward while `feedback_withheld` is true.
-    """
+    """Laravel owns the record, so it is told the real mark."""
     question = short_answer_question()
     snapshot = start_attempt(one_quiz(question))
     submission = AnswerSubmission(
@@ -426,11 +401,7 @@ def test_the_generation_metrics_are_computed_over_the_whole_dataset() -> None:
 
 
 def test_no_published_question_is_ungrounded() -> None:
-    """The grounding invariant, as the number it is measured by.
-
-    Zero is the only acceptable value, and it is zero by construction today:
-    every candidate is read out of a sentence rather than written.
-    """
+    """The grounding invariant, as the number it is measured by."""
     metrics = measure_generation(run_the_golden_set())
 
     assert metrics.unsupported_question_rate == 0.0
@@ -450,10 +421,7 @@ def test_every_generated_question_cites_its_source() -> None:
 
 
 def test_the_thin_material_cases_are_reported_as_gaps_not_generated() -> None:
-    """A high blocked rate describes a thin course, not a broken generator.
-
-    Tuning it down is exactly how a product starts inventing questions.
-    """
+    """A high blocked rate describes a thin course, not a broken generator."""
     reasons = blocked_reasons([outcome for outcome, _ in run_the_golden_set()])
 
     assert reasons
@@ -486,11 +454,7 @@ def test_the_scoring_metrics_agree_with_the_golden_verdicts() -> None:
 
 
 def test_no_wrong_answer_in_the_golden_set_was_marked_correct() -> None:
-    """The one metric with a fixed target.
-
-    A false positive tells a student their misconception is understanding, and
-    nothing later in the product contradicts it.
-    """
+    """The one metric with a fixed target."""
     question = short_answer_question()
     graded = [
         (
@@ -573,8 +537,7 @@ def test_aggregating_runs_recomputes_rates_from_the_totals() -> None:
 
 
 def test_the_metrics_record_no_question_text_and_no_student_answers() -> None:
-    """A metrics table is where a private answer gets kept for years by
-    accident."""
+    """A metrics table is where a private answer gets kept for years by accident."""
     question = short_answer_question()
     graded = [
         (

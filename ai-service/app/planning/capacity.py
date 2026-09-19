@@ -1,27 +1,4 @@
-"""Study capacity.
-
-How much time a student actually has, computed deterministically.
-
-Nothing in this module is a judgement call, and that is the point. Whether an
-exam is four days away, whether tonight is a study night, whether 35 + 30 + 25
-fits in 90 minutes — these are arithmetic, and arithmetic is exactly what a
-language model is worst at and least auditable about. A planner that asks a
-model to count days will eventually be confidently wrong about a deadline, and
-the student finds out at the exam.
-
-Two things here are easy to get quietly wrong.
-
-**Local dates.** "Today" is the student's calendar day, not the server's. A
-mission generated at 23:50 in Accra and one generated at 00:10 in the same
-place must not be the same day's mission, and a server in another zone must not
-decide that for them. Every date here is resolved through the student's
-timezone.
-
-**Availability that was never stated.** An empty schedule is an unanswered
-question, not zero minutes and certainly not a default afternoon. The planner
-reports `availability_required` and stops, because inventing capacity here
-means inventing homework the student never agreed to.
-"""
+"""Study capacity."""
 
 from __future__ import annotations
 
@@ -43,12 +20,7 @@ DAYS_IN_WEEK = 7
 
 
 def resolve_timezone(name: str) -> ZoneInfo:
-    """The student's timezone, falling back to UTC on an unknown name.
-
-    A bad timezone string must not fail planning outright. Falling back shifts
-    a date boundary by hours; raising removes the student's plan entirely, and
-    of the two, the first is far easier to notice and correct.
-    """
+    """The student's timezone, falling back to UTC on an unknown name."""
     try:
         return ZoneInfo(name or "UTC")
     except (ZoneInfoNotFoundError, ValueError):
@@ -64,26 +36,14 @@ def local_today(timezone: str, now: datetime | None = None) -> date:
 
 
 def days_until(target: date | None, from_date: date) -> int | None:
-    """Whole days from one local date to another.
-
-    Calendar days rather than elapsed hours: an exam tomorrow morning is one
-    day away whether it is now breakfast or midnight. Negative means the date
-    has passed, which the caller must handle rather than clamp — a deadline in
-    the past is a data problem to report, not a deadline of zero days.
-    """
+    """Whole days from one local date to another."""
     if target is None:
         return None
     return (target - from_date).days
 
 
 def minutes_on(availability: StudentAvailability, on_date: date) -> int:
-    """Stated study minutes for one specific day.
-
-    Precedence is deliberate and runs from most specific to least: a blocked
-    date wins over an exception, which wins over the weekly pattern. The
-    student saying "not this Friday" has to survive the fact that Friday is
-    normally a study day.
-    """
+    """Stated study minutes for one specific day."""
     if on_date in availability.blocked_dates:
         return 0
 
@@ -103,12 +63,7 @@ def usable_on(
     on_date: date,
     policy: PlanningPolicy | None = None,
 ) -> tuple[int, int]:
-    """Study minutes for one day, split into usable time and buffer.
-
-    Returns `(usable, buffer)`. Buffer is real time set aside rather than
-    slack: estimates run over, sessions start late, and a plan that fills every
-    stated minute fails on its first hard example.
-    """
+    """Study minutes for one day, split into usable time and buffer."""
     active = policy or get_policy()
     return active.capacity.usable_minutes(minutes_on(availability, on_date))
 
@@ -131,14 +86,7 @@ def weekly_capacity(
     start: date,
     policy: PlanningPolicy | None = None,
 ) -> tuple[int, int, int]:
-    """Stated, usable and day count for the seven days from `start`.
-
-    Computed over a concrete window rather than the abstract weekly pattern so
-    that exceptions and blocked dates are included. "Mon/Wed/Fri, 120 minutes"
-    is 360 minutes in a normal week and 240 in a week the student blocked out,
-    and planning against the first figure in the second week is how an
-    impossible plan gets made.
-    """
+    """Stated, usable and day count for the seven days from `start`."""
     active = policy or get_policy()
     stated = 0
     usable = 0
@@ -164,15 +112,7 @@ def build_capacity_report(
     required_minutes: int = 0,
     policy: PlanningPolicy | None = None,
 ) -> CapacityReport:
-    """What the coming week holds, measured against what it needs.
-
-    The shortfall is stated rather than absorbed. A planner that silently drops
-    the work that does not fit and reports a complete week is lying by
-    omission; one that carries it forward as debt builds the guilt backlog the
-    specification forbids. Saying "there is 180 minutes of time and 300 minutes
-    of high-priority work" is the only honest option, and it is also the only
-    one the student can act on.
-    """
+    """What the coming week holds, measured against what it needs."""
     active = policy or get_policy()
 
     if not availability.is_configured:
@@ -206,12 +146,7 @@ def next_study_date(
     after: date,
     within_days: int = 14,
 ) -> date | None:
-    """The next day with study time on it, if there is one soon.
-
-    Used when work has to move. Rescheduling onto a day the student never said
-    they were free is the same mistake as inventing availability, made one day
-    at a time.
-    """
+    """The next day with study time on it, if there is one soon."""
     for offset in range(1, within_days + 1):
         candidate = after + timedelta(days=offset)
         if minutes_on(availability, candidate) > 0:
@@ -225,10 +160,6 @@ def remaining_capacity_on(
     already_planned_minutes: int,
     policy: PlanningPolicy | None = None,
 ) -> int:
-    """Room left on a day that already has work on it.
-
-    Guards rescheduling. Moving an activity to a day that is already full is
-    how deferred work quietly becomes an impossible day later in the week.
-    """
+    """Room left on a day that already has work on it."""
     usable, _ = usable_on(availability, on_date, policy)
     return max(0, usable - already_planned_minutes)

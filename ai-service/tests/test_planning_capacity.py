@@ -1,10 +1,4 @@
-"""Capacity and the one-budget rule.
-
-The mandatory scenarios that the whole planning architecture exists to satisfy.
-Seven courses do not get seven evenings; a missed Monday does not become a
-double Wednesday; and no mission ever asks for more time than the student said
-they had.
-"""
+"""Capacity and the one-budget rule."""
 
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
@@ -109,12 +103,7 @@ def mission_for(snap: PlanningSnapshot, on_date: date = MONDAY):
 
 
 def test_seven_courses_produce_one_mission_inside_one_budget() -> None:
-    """The failure this architecture exists to prevent.
-
-    Seven courses each planning a sensible two-hour evening is fourteen hours
-    of work for someone who has two. Nobody writes that deliberately; it is
-    what happens when courses plan independently and nothing adds the totals.
-    """
+    """The failure this architecture exists to prevent."""
     snap = snapshot([course(f"Course {i}", exam_in_days=10 + i) for i in range(7)])
 
     mission = mission_for(snap)

@@ -1,8 +1,4 @@
-"""Image extraction tests.
-
-An image has no text layer, so OCR is the only path. A fake provider is used
-throughout: tests must not depend on credentials or cost money.
-"""
+"""Image extraction tests."""
 
 import io
 

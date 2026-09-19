@@ -1,37 +1,4 @@
-"""Generating one lesson step.
-
-The words the student actually reads, for one step, built from the evidence the
-gate already approved.
-
-Two paths produce them and both end grounded.
-
-**Without a generation provider** - the default, and the state the service is
-in today - content is composed extractively. The explanation quotes the
-lecturer's sentence; the example is the source's example; the summary lists
-what was covered. Every word came from a document, so grounding holds by
-construction rather than by tuning, and the whole phase is testable before any
-model is wired in. It reads plainer than a model would write it. It is never
-wrong about the course.
-
-**With a provider**, generated text is validated against the sources it claims
-to cite before anybody sees it. A claim citing a source index that was never
-retrieved is a fabricated reference; a passage citing nothing at all is
-ungrounded prose wearing the appearance of a sourced answer. Either one means
-the generated text is discarded and the extractive composition is used instead,
-with a warning recorded. Falling back is not a degradation to apologise for -
-it is the only outcome that keeps the promise the product makes.
-
-Three things are enforced on every step regardless of path:
-
-- **Concision.** A step explains one thing within a word cap and stops. Over
-  the cap, text is cut at a sentence boundary and flagged, so the failure shows
-  up in metrics rather than only in a student's scroll bar.
-- **Caveats stay outside the prose.** Source disagreement and unreliable
-  extraction are carried in their own field. A warning buried in a paragraph is
-  a warning nobody reads.
-- **Completed steps are never regenerated.** A refresh, a resume or a provider
-  change must not rewrite what a student was already shown.
-"""
+"""Generating one lesson step."""
 
 from __future__ import annotations
 
@@ -74,23 +41,11 @@ logger = structlog.get_logger(__name__)
 
 
 class StepAlreadyCompleted(Exception):
-    """Raised when a caller asks to regenerate a step the student finished.
-
-    Completed learning history is stable. Regenerating a finished step would
-    mean a student who refreshed the page saw a different lesson from the one
-    they answered, and any evidence recorded against it would describe a
-    question that no longer exists.
-    """
+    """Raised when a caller asks to regenerate a step the student finished."""
 
 
 class StepGenerationFailed(Exception):
-    """A provider failure that left nothing usable.
-
-    Carries `retryable` so the session layer can report a retryable error
-    rather than losing the session. The session state itself is never touched
-    by a failure here: it belongs to Laravel and was never in this service to
-    lose.
-    """
+    """A provider failure that left nothing usable."""
 
     def __init__(self, code: str, detail: str = "", retryable: bool = True) -> None:
         super().__init__(code)
@@ -99,26 +54,19 @@ class StepGenerationFailed(Exception):
         self.retryable = retryable
 
 
-# Sentences introducing a worked example. A source's own example is always
-# preferred over one this service constructs.
+# A source's own example is always preferred over a constructed one.
 _EXAMPLE_MARKERS = re.compile(
     r"\b(for example|for instance|e\.?g\.?|consider|suppose|worked example|"
     r"example:)\b",
     re.IGNORECASE,
 )
 
-# A simple arithmetic statement, which is the one case where a new practice
-# example can be derived from a supported rule without inventing a concept.
+# The one case a practice example derives from a rule without inventing.
 _ARITHMETIC = re.compile(r"\b(\d+)\s*([+\-*/x×])\s*(\d+)\s*=\s*(\d+)\b")
 
 
 def cap_words(text: str, limit: int) -> tuple[str, bool]:
-    """Trim to a word budget at a sentence boundary.
-
-    Cutting mid-sentence would leave a fragment that reads as though the
-    service broke. Cutting at the last complete sentence within budget reads as
-    a short explanation, which is what it is.
-    """
+    """Trim to a word budget at a sentence boundary."""
     words = text.split()
     if len(words) <= limit:
         return text.strip(), False
@@ -154,17 +102,7 @@ def _source_example(
 
 
 def derive_practice_example(evidence: TopicEvidence) -> str:
-    """A new practice example that follows a rule the source states.
-
-    Restricted to arithmetic, and deliberately so. Where a source teaches
-    "2 + 2 = 4", another instance of the same operation introduces no concept
-    the student has not been taught, and the arithmetic can be checked here
-    rather than trusted. Anything broader - a new SQL table, a new scenario -
-    smuggles in assumptions the material may not support, which is how an
-    "example" ends up teaching something the course never covered.
-
-    Whatever this returns is labelled as constructed, never cited to a page.
-    """
+    """A new practice example that follows a rule the source states."""
     for result in evidence.supporting:
         match = _ARITHMETIC.search(result.text)
         if not match:
@@ -183,12 +121,7 @@ def derive_practice_example(evidence: TopicEvidence) -> str:
 def _explanation_body(
     evidence: TopicEvidence, topic_title: str, ordinal: int = 0
 ) -> tuple[str, list[LessonCitation]]:
-    """The explanation for one concept, quoted from the material.
-
-    `ordinal` lets a longer lesson explain a second idea in a second step
-    rather than a longer first one, which is the difference between depth and
-    volume.
-    """
+    """The explanation for one concept, quoted from the material."""
     collected: list[tuple[str, LessonCitation]] = []
     for result in evidence.supporting:
         citation = LessonCitation.from_search_result(result)
@@ -303,8 +236,7 @@ def _compose(
             ContentProvenance.COURSE_SOURCE,
         )
 
-    # Every interactive step. The framing is one line; the question carries the
-    # step, which is the whole point of the phase.
+    # The framing is one line; the question carries the step.
     return (
         "Now your turn.",
         citations[:1],
@@ -324,13 +256,7 @@ def _generated(
     conversation_summary: str,
     integrity_context,
 ) -> tuple[str, list[LessonCitation], list[str]]:
-    """Ask a model, then check its citations before trusting a word of it.
-
-    Returns an empty body when validation fails, which the caller reads as
-    "use the extractive composition". Returning the unvalidated text with a
-    warning attached would put an unsupported claim in front of a student and
-    rely on somebody reading the warning.
-    """
+    """Ask a model, then check its citations before trusting a word of it."""
     warnings: list[str] = []
     instructions = (
         build_system_prompt(plan.source_scope, integrity_context)
@@ -378,8 +304,7 @@ def _generated(
     warnings.extend(validation_warnings)
 
     if not citations:
-        # The model wrote something plausible with nothing behind it. It does
-        # not reach the student.
+        # Plausible with nothing behind it. It does not reach the student.
         warnings.append("citation_validation_failed")
         logger.warning(
             "tutor.citation_validation_failed",
@@ -406,12 +331,7 @@ def generate_step_content(
     integrity_context=None,
     trace_id: str = "",
 ) -> LessonStepContent:
-    """The words for one step, grounded and within budget.
-
-    Refuses to regenerate a completed step. Everything else is best effort,
-    falling back to the extractive composition whenever a model cannot be
-    trusted with the answer.
-    """
+    """The words for one step, grounded and within budget."""
     if step.status is StepStatus.COMPLETED:
         raise StepAlreadyCompleted(str(step.uuid))
 
@@ -447,8 +367,7 @@ def generate_step_content(
             step, plan, topic, evidence, parts, ordinal
         )
 
-    # A repair step corrects one specific confusion, so its body is the
-    # contrast rather than a general explanation.
+    # Its body is the contrast, not a general explanation.
     if step.step_type is StepType.MISCONCEPTION_REPAIR and misconception:
         body = f"{misconception.description} {misconception.contrast}".strip()
         citations = list(misconception.source_basis) or citations
@@ -513,10 +432,7 @@ def generate_step_content(
 
 
 def _ordinal_of(step: LessonStep, plan: LearningSessionPlan) -> int:
-    """Which occurrence of its own kind this step is.
-
-    A second EXPLAIN step should explain the second idea, not repeat the first.
-    """
+    """Which occurrence of its own kind this step is."""
     same = [s for s in plan.steps if s.step_type is step.step_type]
     same.sort(key=lambda s: s.sequence)
     for index, candidate in enumerate(same):
@@ -545,11 +461,7 @@ def _title(step_type: StepType, topic_title: str) -> str:
 
 
 def _caveat(evidence: TopicEvidence) -> str:
-    """The honest qualifier, kept out of the explanation itself.
-
-    Disagreement first: a student reading two contradictory things needs to
-    know before they try to reconcile them, not after.
-    """
+    """The honest qualifier, kept out of the explanation itself."""
     if evidence.has_conflict:
         return (
             "Your uploaded sources disagree on this point. Both are shown "
@@ -578,14 +490,7 @@ def supplementary_step(
     body: str,
     trace_id: str = "",
 ) -> LessonStepContent:
-    """Content the student explicitly asked for from general knowledge.
-
-    Carries no citations, because there are none to give, and is labelled at
-    every level the contract has: the provenance value, the boolean, and a note
-    in the student's own language. Supplementary explanation is useful and it
-    is not the course; conflating the two would let general knowledge quietly
-    become coverage, evidence and examinable scope.
-    """
+    """Content the student explicitly asked for from general knowledge."""
     return LessonStepContent(
         step_uuid=step.uuid,
         step_type=step.step_type,

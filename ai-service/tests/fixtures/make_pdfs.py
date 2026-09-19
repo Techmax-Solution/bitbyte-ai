@@ -1,8 +1,4 @@
-"""Generate the PDF fixtures the extraction tests run against.
-
-Real PDFs rather than mocks, because the failures that matter here are the ones
-pypdf produces on real files. Run: python -m tests.fixtures.make_pdfs
-"""
+"""Generate the PDF fixtures the extraction tests run against."""
 
 from __future__ import annotations
 
@@ -75,12 +71,7 @@ def make_lecture() -> None:
 
 
 def make_partial() -> None:
-    """Readable pages either side of pages that carry no text layer.
-
-    This is the scanned-page case: the document opens fine, but pages 2 and 3
-    have nothing extractable. The extractor must report them as gaps rather
-    than pretending the document is complete.
-    """
+    """Readable pages either side of pages that carry no text layer."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     _, height = A4
@@ -150,12 +141,7 @@ def make_hyphenated() -> None:
 
 
 def make_arithmetic() -> None:
-    """The source-fidelity fixtures.
-
-    One slide teaching addition with a single example, and one bare heading.
-    Extraction must return exactly these and must not acquire subtraction,
-    multiplication or division from a model that happens to know arithmetic.
-    """
+    """The source-fidelity fixtures."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     _, height = A4
@@ -177,11 +163,7 @@ def make_arithmetic() -> None:
 
 
 def make_blank_pages() -> None:
-    """Pages with nothing on them at all: no text, no images, no drawing ops.
-
-    A failed "Print to PDF" produces exactly this. It differs from a scan, which
-    has images and could be OCRed, so the two must not share an error message.
-    """
+    """Pages with nothing on them at all: no text, no images, no drawing ops."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     for _ in range(3):
@@ -191,12 +173,7 @@ def make_blank_pages() -> None:
 
 
 def make_running_header() -> None:
-    """A professionally formatted PDF with a running header on every page.
-
-    The header repeats with only the page number changing, exactly as a report
-    template produces. Naive heading detection reports it as every page's title
-    and the real section names are lost.
-    """
+    """A professionally formatted PDF with a running header on every page."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     _, height = A4
@@ -223,17 +200,11 @@ def make_running_header() -> None:
 
 
 def make_unicode() -> None:
-    """Bullets, en dashes and curly quotes, as every real document contains.
-
-    Helvetica covers these, and they are what a CV or lecture handout actually
-    uses. Mangling them silently corrupts the text that backs every citation.
-    """
+    """Bullets, en dashes and curly quotes, as every real document contains."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     _, height = A4
-    # Helvetica has no bullet glyph and emits  for it. Real documents embed
-    # fonts that do, so use a Unicode-capable one here rather than testing
-    # reportlab's font limitations.
+    # Real documents embed fonts with a bullet glyph, so use a Unicode-capable one.
     pdf.setFont("Helvetica", 11)
     text_object = pdf.beginText(72, height - 96)
     for line in [
@@ -249,11 +220,7 @@ def make_unicode() -> None:
 
 
 def make_textbook() -> None:
-    """A document past the page limit: the textbook case.
-
-    Kept deliberately sparse so the file stays small; what is being tested is
-    the page count, not the content.
-    """
+    """A document past the page limit: the textbook case."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
     _, height = A4

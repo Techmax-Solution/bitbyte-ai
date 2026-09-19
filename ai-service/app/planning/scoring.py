@@ -1,28 +1,4 @@
-"""The priority engine.
-
-Why one topic matters more than another right now, as a number that can be
-taken apart.
-
-Every score here is a sum of named, separately-computed signals, and each
-signal that fires attaches a reason code. That structure is the whole design:
-a student asking "why this?" gets the actual factors that moved the decision,
-not a narrative written after the fact. It is also what makes the weights
-changeable — a scoring function nobody can decompose is one nobody can tune.
-
-The specification gives a conceptual priority order: assessment risk, then
-prerequisite risk, then retrieval due, then new coverage, with student choice
-overriding. Implementing that as an if/else ladder would lose every case where
-two things are true at once, and those are the interesting ones. A topic that
-is both a blocked prerequisite and weakly covered a week before the exam is not
-"an assessment case"; it is three problems stacked, and it should outrank a
-topic with any one of them. So the order is expressed as relative weights and
-the signals add up.
-
-One deliberate restraint: deadline urgency saturates. A course with the nearest
-exam and solid coverage does not deserve every minute over a course with a
-slightly later exam and a real gap. Beyond the critical threshold, proximity
-stops climbing and the other signals decide.
-"""
+"""The priority engine."""
 
 from __future__ import annotations
 
@@ -60,12 +36,7 @@ _MASTERY_NEED = {
 
 @dataclass
 class ScoreBreakdown:
-    """A priority score with its components kept separate.
-
-    Components survive into the response so an explanation can name the two
-    factors that actually decided a placement rather than listing everything
-    that contributed a fraction.
-    """
+    """A priority score with its components kept separate."""
 
     total: float = 0.0
     components: dict[str, float] = field(default_factory=dict)
@@ -88,12 +59,7 @@ class ScoreBreakdown:
 
 @dataclass
 class TopicContext:
-    """Everything known about one topic at planning time.
-
-    Derived once and reused by scoring, roadmap building and activity
-    generation, so those three cannot disagree about whether a prerequisite is
-    met.
-    """
+    """Everything known about one topic at planning time."""
 
     course: CourseSnapshot
     topic: TopicSnapshot
@@ -110,12 +76,7 @@ class TopicContext:
 
 
 def _known(topic: TopicSnapshot) -> bool:
-    """Whether a topic can be treated as already learned.
-
-    Completion is the student's own record and is taken at face value. Mastery
-    is a separate, later signal: a topic can be completed and still weak, which
-    is a case for review rather than for first teaching.
-    """
+    """Whether a topic can be treated as already learned."""
     return topic.is_completed or topic.mastery_state not in _UNLEARNED
 
 
@@ -128,9 +89,7 @@ def build_contexts(
     active = policy or get_policy()
     by_uuid = {topic.uuid: topic for topic in course.topics}
 
-    # Reverse edges: what each topic is holding up. A prerequisite blocking
-    # four topics is worth more than one blocking none, which is the difference
-    # between unblocking a course and merely studying in order.
+    # What each topic holds up: unblocking a course beats studying in order.
     blocks: dict[UUID, list[UUID]] = {topic.uuid: [] for topic in course.topics}
     for topic in course.topics:
         for prerequisite in topic.prerequisite_topic_uuids:
@@ -145,8 +104,7 @@ def build_contexts(
             if prerequisite in by_uuid and not _known(by_uuid[prerequisite])
         ]
 
-        # Phase 3 labels every edge explicit, structural or inferred. A guess
-        # must not reorder someone's revision as firmly as a stated fact.
+        # A guess must not reorder revision as firmly as a stated fact.
         strength = 0.0
         for prerequisite in unmet:
             evidence = topic.prerequisite_evidence.get(str(prerequisite), "explicit")
@@ -177,13 +135,7 @@ def build_contexts(
 def _nearest_assessment(
     course: CourseSnapshot, topic: TopicSnapshot, today: date
 ) -> tuple[Assessment | None, int | None]:
-    """The soonest future assessment this topic counts towards.
-
-    An assessment listing specific topics applies only to those; one listing
-    none is treated as covering the whole course, which is how most finals are
-    recorded. Past dates are skipped here and reported separately — a deadline
-    that has gone is a data problem, not a deadline of zero days.
-    """
+    """The soonest future assessment this topic counts towards."""
     best: Assessment | None = None
     best_days: int | None = None
 
@@ -206,13 +158,7 @@ def _nearest_assessment(
 
 
 def _urgency(days: int | None, policy: PlanningPolicy) -> float:
-    """How much a deadline should raise priority, from 0 to 1.
-
-    Stepped rather than linear, and saturating at the top. Thirty days out
-    versus twenty-nine changes nothing about tonight; four days versus three
-    changes a great deal. A linear curve treats those identically, which is how
-    a planner either ignores near deadlines or panics about distant ones.
-    """
+    """How much a deadline should raise priority, from 0 to 1."""
     urgency = policy.urgency
     if days is None:
         return urgency.no_deadline_multiplier
@@ -228,20 +174,10 @@ def _urgency(days: int | None, policy: PlanningPolicy) -> float:
 
 
 def _starvation(course: CourseSnapshot, today: date, policy: PlanningPolicy) -> float:
-    """How overdue a quiet course is for any attention at all.
-
-    Not a fairness rule. A course with no urgent need can correctly receive
-    nothing for days; what it must not do is vanish for the rest of the
-    semester because something else is always marginally more pressing. This
-    grows slowly and is weighted as a nudge, so it breaks ties rather than
-    overturning real urgency.
-    """
+    """How overdue a quiet course is for any attention at all."""
     if course.last_studied_at is None:
-        # Never studied is not the same as neglected. A course added yesterday
-        # has also never been studied, and a new student has never studied
-        # anything, so treating this as starvation makes the signal fire on
-        # every activity in a new account and stop meaning anything. Small
-        # enough to break ties and to stay below the reason-code threshold.
+        # Never studied is not neglected: a new account would fire this everywhere.
+        # Small enough to break ties and stay below the reason-code threshold.
         return 0.3
 
     quiet_days = (today - course.last_studied_at.date()).days
@@ -284,8 +220,7 @@ def score_topic(
     if topic.is_completed and not topic.retrieval_due:
         return breakdown
 
-    # 1. Assessment risk. Proximity multiplied by how much is still unknown, so
-    #    a well-covered topic before a near exam scores below a weak one.
+    # 1. Assessment risk: proximity times how much is still unknown.
     urgency = _urgency(context.days_to_assessment, active)
     learning_need = _MASTERY_NEED.get(topic.mastery_state, 0.5)
     if not topic.is_completed:
@@ -305,8 +240,7 @@ def score_topic(
             ReasonCode.ASSESSMENT_IMPORTANT,
         )
 
-    # 2. Prerequisite risk, in two directions. Being blocked is a reason to go
-    #    back; blocking others is a reason to come first.
+    # 2. Prerequisite risk: being blocked, and blocking others.
     if context.is_blocked:
         breakdown.add(
             "prerequisite_risk",
@@ -325,9 +259,7 @@ def score_topic(
             ReasonCode.PREREQUISITE_BLOCKER,
         )
 
-    # 3. Retrieval due. Knowledge already built is cheap to keep and expensive
-    #    to rebuild, so due review competes with new learning rather than
-    #    waiting for a quiet day.
+    # 3. Retrieval due: keeping knowledge is cheaper than rebuilding it.
     if topic.retrieval_due:
         breakdown.add(
             "retrieval_due",
@@ -346,8 +278,7 @@ def score_topic(
             else (ReasonCode.LOW_COVERAGE if need >= 0.5 else None),
         )
 
-    # 5. Sequence. Earlier topics first, all else equal. A gentle slope rather
-    #    than a rule, so it orders a course without freezing it.
+    # 5. Sequence: a gentle slope, so it orders a course without freezing it.
     position = 1.0 / (1.0 + topic.sequence * 0.1)
     if not _known(topic):
         breakdown.add(
@@ -362,14 +293,11 @@ def score_topic(
         breakdown.add(
             "starvation_protection",
             weights.starvation_protection * starvation,
-            # Labelled only when the course has actually been left alone.
-            # Below this it is a tie-breaker, not something to tell the
-            # student about.
+            # Below this it is a tie-breaker, not something to tell the student.
             ReasonCode.COURSE_STARVATION_PROTECTION if starvation >= 0.6 else None,
         )
 
-    # 7. Work the student missed rather than declined. Missing a session is a
-    #    scheduling fact, and the work stays worth doing.
+    # 7. Missed, not declined. The work stays worth doing.
     if any(topic.uuid in missed.topic_uuids for missed in snapshot.missed):
         breakdown.add(
             "missed_activity",
@@ -377,9 +305,7 @@ def score_topic(
             ReasonCode.MISSED_RECOVERY,
         )
 
-    # 8. The student's own instruction, weighted to win. Agency over one's own
-    #    evening is not a signal to be balanced against others; where it forces
-    #    something out, the trade-off is reported rather than applied silently.
+    # 8. Agency wins; where it forces something out, the trade-off is reported.
     if _override_match(context, snapshot.override) or topic.student_priority:
         breakdown.add(
             "student_override",
@@ -389,8 +315,7 @@ def score_topic(
 
     # Costs.
 
-    # Recently studied and not due again: repeating it crowds out work that
-    # would teach something.
+    # Repeating it crowds out work that would teach something.
     if topic.last_studied_at is not None and not topic.retrieval_due:
         quiet_days = (today - topic.last_studied_at.date()).days
         if quiet_days <= 2:
@@ -398,8 +323,7 @@ def score_topic(
         elif quiet_days <= 5:
             breakdown.add("repetition_penalty", -weights.repetition_penalty * 0.4)
 
-    # A course that already had a large share of the last week yields to one
-    # that had none.
+    # A course that had a large share of the week yields to one that had none.
     if context.course.minutes_studied_last_7_days > 0:
         share = min(context.course.minutes_studied_last_7_days / 240.0, 1.0)
         breakdown.add("recent_overallocation", -weights.recent_overallocation * share)

@@ -1,12 +1,4 @@
-"""Review queue and mission acceptance tests.
-
-The specification's mandatory cases for building a review session, plus the
-cross-course mission simulation.
-
-The constraint under all of them is the same: Phase 4 said ten minutes, and a
-queue that cannot be finished in ten minutes makes the whole plan untrustworthy
-after about a week.
-"""
+"""Review queue and mission acceptance tests."""
 
 from __future__ import annotations
 
@@ -326,11 +318,7 @@ def test_the_queue_respects_a_requested_topic_scope() -> None:
 
 
 def test_a_fifteen_minute_mission_across_seven_courses_stays_feasible() -> None:
-    """The specification's mission simulation.
-
-    Seven courses, plenty due, fifteen minutes. Phase 6 returns the highest
-    priority feasible set and does not quietly expand the activity.
-    """
+    """The specification's mission simulation."""
     pairs = []
     courses = [uuid4() for _ in range(7)]
     for index, course_uuid in enumerate(courses):
@@ -376,12 +364,7 @@ def test_an_empty_due_set_returns_an_empty_queue_not_an_error() -> None:
 
 
 def test_a_budget_too_small_for_any_card_says_so() -> None:
-    """Better to report it than to return a card that overruns the activity.
-
-    A new application card is the most expensive thing the queue can offer, so
-    a one-minute budget genuinely fits nothing and the honest answer is an
-    empty queue with a reason.
-    """
+    """Better to report it than to return a card that overruns the activity."""
     pairs = [new_card(card_type=CardType.APPLICATION)]
     tight = build_queue(request(pairs, available_minutes=1))
 

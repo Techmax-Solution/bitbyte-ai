@@ -1,20 +1,11 @@
-"""Unicode normalisation tests.
-
-Found while extracting a real CV. The extraction itself was correct, but the
-surrounding handling of unusual characters was not, and the failures are silent:
-nothing errors, the text just stops matching itself.
-"""
+"""Unicode normalisation tests."""
 
 from app.documents.pipeline import content_hash
 from app.extraction.pdf import _normalise
 
 
 class TestHashStability:
-    """Identical-looking text must hash identically.
-
-    Otherwise duplicate upload detection misses re-uploads of the same file
-    exported by a different tool.
-    """
+    """Identical-looking text must hash identically."""
 
     def test_composed_and_decomposed_forms_hash_the_same(self) -> None:
         # Word and PDF exporters disagree about whether an accented letter is

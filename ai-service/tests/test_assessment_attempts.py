@@ -1,23 +1,4 @@
-"""Taking a quiz, and what happens afterwards.
-
-The attempt is where most of the ways an assessment can betray a student live,
-and the tests here are grouped around three of them.
-
-**The quiz must not change underneath the attempt.** Questions, their order and
-their option order are frozen when it starts. A refresh, a resume after a lost
-connection, a revalidation run that happens to fire mid-attempt - none of them
-may change what question three is.
-
-**The key must not leave before it may.** Everything that reveals an answer is
-stripped on the way out until the feedback policy allows it. A quiz that ships
-its answers to the network tab is not an assessment, and the failure is
-invisible until somebody looks.
-
-**Evidence must be retractable.** A question found broken in March handed out
-marks in January. Deleting that evidence would rewrite a past nobody can audit;
-leaving it valid would keep counting a mark nobody stands behind. It is marked
-instead, and stops counting.
-"""
+"""Taking a quiz, and what happens afterwards."""
 
 from __future__ import annotations
 
@@ -114,11 +95,7 @@ def test_starting_an_attempt_freezes_the_question_order():
 
 
 def test_the_option_order_is_frozen_and_reproducible():
-    """The same attempt always renders the same option order.
-
-    Drawn from a seed rather than at random, so a refresh cannot reshuffle the
-    options under a student who was halfway through reading them.
-    """
+    """The same attempt always renders the same option order."""
     built = quiz(mcq_question())
     attempt_uuid = uuid4()
 
@@ -244,11 +221,7 @@ def test_a_mock_policy_withholds_everything_until_submission():
 
 
 def test_marking_still_happens_when_feedback_is_withheld():
-    """The mark is computed and stored; only what the student sees is held.
-
-    Sending correctness back under a feedback-after-quiz policy would let
-    anybody read the key one question at a time.
-    """
+    """The mark is computed and stored; only what the student sees is held."""
     question = mcq_question()
     snapshot = start_attempt(quiz(question, feedback_policy=FeedbackPolicy.AFTER_QUIZ))
 
@@ -320,12 +293,7 @@ def test_a_retry_does_not_double_the_answered_count():
 
 
 def test_a_genuinely_new_answer_to_the_same_question_is_not_a_duplicate():
-    """Idempotency is on the submission, not the question.
-
-    A student who changes their answer before submitting has sent a different
-    submission, and declining to mark it would silently keep their first
-    thought.
-    """
+    """Idempotency is on the submission, not the question."""
     question = mcq_question()
     snapshot = start_attempt(quiz(question))
     wrong = next(option for option in question.options if not option.is_correct)
@@ -443,11 +411,7 @@ def test_a_reported_question_stops_being_delivered():
 
 
 def test_a_report_disputes_the_evidence_without_assuming_it_is_right():
-    """Most reports are not upheld.
-
-    What changes is that the evidence stops being treated as unquestionable
-    while somebody looks - not that it is thrown away.
-    """
+    """Most reports are not upheld."""
     question = mcq_question()
 
     outcome = event_ops.apply_report(
@@ -566,10 +530,7 @@ def test_phase_eight_reads_only_the_valid_events():
 
 
 def test_an_invalidated_question_is_excluded_from_the_score_not_marked_wrong():
-    """The student is neither penalised nor credited for a broken item.
-
-    It simply is not part of what the quiz measured.
-    """
+    """The student is neither penalised nor credited for a broken item."""
     good, broken = mcq_question(), true_false_question()
     built = quiz(good, broken)
     snapshot = start_attempt(built)
@@ -650,10 +611,7 @@ def test_a_result_breaks_the_marks_down_by_topic():
 
 
 def test_a_result_recommends_review_without_rewriting_anybodys_plan():
-    """A recommendation to Laravel and Phase 4, never a plan.
-
-    Phase 7 does not touch a mission.
-    """
+    """A recommendation to Laravel and Phase 4, never a plan."""
     question = numeric_question()
     built = quiz(question)
     snapshot = start_attempt(built)
@@ -723,11 +681,7 @@ def test_a_quiz_only_delivers_questions_that_passed_the_gate():
 
 
 def test_a_marked_answer_produces_one_evidence_event_with_its_metadata():
-    """Without the metadata, a consumer cannot tell what it is holding.
-
-    A hard application question answered unaided and a recall item on a page
-    the extractor barely read are the same number otherwise.
-    """
+    """Without the metadata, a consumer cannot tell what it is holding."""
     question = mcq_question()
     built = quiz(question)
     snapshot = start_attempt(built)
@@ -909,11 +863,7 @@ def test_a_question_whose_every_source_was_deleted_stops_being_deliverable():
 
 
 def test_reprocessing_a_file_re_points_its_questions_rather_than_retiring_them():
-    """Every re-extraction mints new chunk identifiers for the same pages.
-
-    Comparing identity alone would condemn a whole course's bank after a
-    routine reprocess.
-    """
+    """Every re-extraction mints new chunk identifiers for the same pages."""
     question = short_answer_question()
     reprocessed = result(INNER_JOIN)
     evidence = evidence_about("INNER JOIN", reprocessed)
@@ -1019,11 +969,7 @@ def test_revalidation_never_rewrites_a_question():
 
 
 def test_retiring_a_question_today_does_not_touch_what_it_measured_yesterday():
-    """It was valid when it was answered.
-
-    The evidence keeps its validity, the attempt keeps its score, and only
-    future delivery stops.
-    """
+    """It was valid when it was answered."""
     question = short_answer_question()
     snapshot = start_attempt(quiz(question))
     _, outcome = submit_answer(
@@ -1069,11 +1015,7 @@ def test_a_question_held_back_for_another_reason_is_not_restored_by_its_sources(
 
 
 def test_a_question_asked_recently_is_recognised_by_what_it_tests():
-    """Matched on fingerprint, not identity.
-
-    A regenerated question testing the same claim is the same question, and
-    asking it again tests whether they remember the question.
-    """
+    """Matched on fingerprint, not identity."""
     first = mcq_question().model_copy(update={"fingerprint": "inner-join-returns"})
     second = mcq_question().model_copy(update={"fingerprint": "normalization-order"})
 

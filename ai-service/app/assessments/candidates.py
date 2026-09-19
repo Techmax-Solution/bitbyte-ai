@@ -1,40 +1,4 @@
-"""Building question candidates.
-
-Turning a source passage into things a student can be asked, by reading it
-rather than by knowing the subject.
-
-Every candidate here is derived from a sentence the lecturer wrote. That
-construction is deliberately mechanical, and it is what makes the central
-product rule hold by construction rather than by inspection: a source teaching
-only addition cannot produce a multiplication question, because there is no
-multiplication sentence to turn into one.
-
-The question-type choice is made by sentence shape rather than by a quota. An
-ordered procedure yields an ordering question; two neighbouring concepts the
-material defines yield a matching question and a true/false one; an arithmetic
-equality yields a numeric question. Asking for "two of each type" would produce
-types the material cannot support, which is exactly how question banks fill up
-with items whose answers are not in the course.
-
-Distractors are the part that separates an assessment engine from a flashcard
-generator, and the part most easily got wrong. A distractor has to be wrong,
-plausible, and wrong *for a reason the source can explain*. Three failures to
-avoid:
-
-- **A second correct answer.** Two options that both answer the question make
-  the item unmarkable however confident the key is.
-- **The Banana option.** An implausible distractor tests nothing, because the
-  student eliminates it without knowing anything.
-- **An unsupported distractor.** An option asserting something the course never
-  covers cannot be explained to the student who picked it.
-
-So distractors come from the same material: a neighbouring concept's predicate,
-a negated version of the key, or another claim from the same passage - and each
-is checked for being neither too close to the key nor too far from the topic.
-
-Nothing here decides what is published. These are candidates; the quality gate
-decides, and most of what makes a question bank good is what it throws away.
-"""
+"""Building question candidates."""
 
 from __future__ import annotations
 
@@ -71,17 +35,14 @@ from app.tutor.evidence import TopicEvidence
 logger = structlog.get_logger(__name__)
 
 
-# An ordered procedure, anchored to the sentence start. Mid-sentence matching
-# treats "Applying second normal form" as a step and strips the word "second"
-# out of the topic's own name.
+# Anchored: mid-sentence matching strips "second" out of "second normal form".
 _ORDINAL = re.compile(
     r"^\s*(first|second|secondly|third|thirdly|next|then|finally|"
     r"step\s+\d+|\d+[.)])\b[,:]?\s*",
     re.IGNORECASE,
 )
 
-# A stated equality: the one case where a numeric question can be keyed and
-# marked without a model anywhere near it.
+# The one case a numeric question can be keyed without a model near it.
 _EQUALITY = re.compile(r"(\d+\s*[+\-*/x×]\s*\d+)\s*=\s*(-?\d+(?:\.\d+)?)")
 
 # Slide furniture. A heading is not a claim.
@@ -91,8 +52,7 @@ _FURNITURE = re.compile(
     re.IGNORECASE,
 )
 
-# A source's own worked example: what makes an application question
-# answerable, because the student can see the case the rule is applied to.
+# The student can see the case the rule is applied to.
 _EXAMPLE_MARKER = re.compile(
     r"\b(for example|for instance|e\.?g\.?|consider|suppose)\b", re.IGNORECASE
 )
@@ -126,13 +86,7 @@ def _head_noun(text: str) -> str:
 
 
 def fingerprint(prompt: str, answer: str) -> str:
-    """A stable identity for a question, independent of its wording.
-
-    Built from the comparable forms of the prompt and answer rather than their
-    text, so a reworded version of the same question has the same fingerprint.
-    That is what the delivery history needs: "has this student been asked this
-    recently" is a question about the claim being tested, not the sentence.
-    """
+    """A stable identity for a question, independent of its wording."""
     key = "|".join(sorted(stems(prompt))) + "||" + "|".join(sorted(stems(answer)))
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
@@ -142,21 +96,14 @@ def _citation(result: SearchResult) -> SourceCitation:
 
 
 def _rubric_from_parts(sentence: str, subject: str) -> ScoringRubric:
-    """A marking rubric read out of the lecturer's own sentence.
-
-    The criteria are the clauses of the definition. Marking against them is
-    what lets "it returns the rows that line up in both tables" earn full
-    credit while "it joins tables" earns partial - neither of which an exact
-    string comparison or an embedding similarity gets right.
-    """
+    """A marking rubric read out of the lecturer's own sentence."""
     parts = concept_parts(sentence, exclude=subject)
     criteria = [
         RubricCriterion(
             label=part.label,
             accepted_terms=sorted(part.keys),
             required_terms=sorted(part.required),
-            # A single-word part is an object the clause acts on: worth
-            # crediting when present, too thin to withhold credit over.
+            # Worth crediting when present, too thin to withhold credit over.
             is_required=part.is_essential,
             weight=1.0 if part.is_essential else 0.5,
         )
@@ -168,13 +115,7 @@ def _rubric_from_parts(sentence: str, subject: str) -> ScoringRubric:
 def _add_contradiction_criteria(
     rubric: ScoringRubric, siblings: list[tuple[str, str]], subject: str
 ) -> ScoringRubric:
-    """Mark the neighbouring concept's distinctive claim as a critical error.
-
-    This is what catches the contradiction case: a student who says "INNER JOIN
-    returns matching rows, and keeps every row from the left table" has stated
-    the right thing and then the wrong thing, and should not be paid for the
-    first half.
-    """
+    """Mark the neighbouring concept's distinctive claim as a critical error."""
     own_terms: set[str] = set()
     for criterion in rubric.criteria:
         own_terms |= set(criterion.accepted_terms)
@@ -209,12 +150,7 @@ def _add_contradiction_criteria(
 def _siblings(
     evidence: TopicEvidence, names: list[str], subject: str
 ) -> list[tuple[str, str, SearchResult]]:
-    """Neighbouring concepts the same material defines.
-
-    Strict name matching, for the reason Phases 5 and 6 both learned: "INNER
-    JOIN" and "LEFT JOIN" share the word "join", and a loose match compares a
-    definition with itself.
-    """
+    """Neighbouring concepts the same material defines."""
     found: list[tuple[str, str, SearchResult]] = []
     subject_keys = stems(subject)
     for name in names:
@@ -239,11 +175,7 @@ def _short_answer(
     siblings: list[tuple[str, str, SearchResult]],
     policy: AssessmentPolicy,
 ) -> QuestionCandidate | None:
-    """The core question: what does the source say this does?
-
-    Marked against a rubric rather than a model answer, so the student may use
-    their own words and still be right.
-    """
+    """The core question: what does the source say this does?"""
     parts = split_predicate(sentence, topic.title)
     if parts is None:
         return None
@@ -280,10 +212,7 @@ def _short_answer(
     )
 
 
-# Words that carry the logical force of a claim. Swapping one for another that
-# the source also uses produces a distractor that is plausible, wrong, and
-# wrong for a reason the material can explain - which is the whole
-# specification for a good distractor.
+# Swapping one for another the source uses gives a plausible, explainable wrong.
 _QUANTIFIERS = (
     ("both", ("either", "one", "the left", "the right")),
     ("either", ("both",)),
@@ -297,17 +226,7 @@ _QUANTIFIERS = (
 
 
 def _altered_key(key_text: str, corpus: str) -> tuple[str, str] | None:
-    """The key with one quantifier swapped for another the source uses.
-
-    The classic distractor, and the one this material can nearly always
-    support: "rows where the condition matches in *both* tables" against "...
-    in *either* table". A student who has the idea roughly right and the
-    condition wrong picks it, which is exactly what a distractor is for.
-
-    The replacement must itself appear in the source. Inventing a word to make
-    a wrong option would put vocabulary in front of the student that their
-    course never uses.
-    """
+    """The key with one quantifier swapped for another the source uses."""
     lowered = key_text.lower()
     corpus_lower = " ".join(corpus.lower().split())
     for original, replacements in _QUANTIFIERS:
@@ -321,9 +240,7 @@ def _altered_key(key_text: str, corpus: str) -> tuple[str, str] | None:
             )
             if altered.lower() == lowered:
                 continue
-            # "both tables" becomes "either table", not "either tables". A
-            # grammatically odd option is a giveaway: students pick the one
-            # that reads wrong without knowing anything about the subject.
+            # A grammatically odd option is a giveaway.
             if replacement in {"either", "one"}:
                 altered = re.sub(
                     rf"\b{replacement}\s+(\w+?)s\b",
@@ -344,12 +261,7 @@ def _distractor_pool(
     key_text: str,
     siblings: list[tuple[str, str, SearchResult]],
 ) -> list[tuple[str, str]]:
-    """Wrong-but-plausible options, and why each is wrong.
-
-    Drawn from the same material: a neighbouring concept's predicate is the
-    best distractor there is, because a student who has confused the two picks
-    it and the explanation writes itself.
-    """
+    """Wrong-but-plausible options, and why each is wrong."""
     pool: list[tuple[str, str]] = []
     key_keys = stems(key_text)
 
@@ -366,8 +278,7 @@ def _distractor_pool(
             continue
         pool.append((claim, f"That describes {name}, not {subject}."))
 
-    # Other claims the same passage makes. Wrong for this question, and
-    # recognisably about the right subject.
+    # Wrong for this question, and recognisably about the right subject.
     for result in evidence.supporting:
         for sentence in sentences(result.text):
             if _is_furniture(sentence) or sentence == key_text:
@@ -396,13 +307,7 @@ def _multiple_choice(
     siblings: list[tuple[str, str, SearchResult]],
     policy: AssessmentPolicy,
 ) -> QuestionCandidate | None:
-    """The same question with options, when the material supports distractors.
-
-    Returns None when it cannot find enough plausible wrong answers. That is
-    the correct outcome: a multiple-choice question padded with implausible
-    options tests elimination rather than knowledge, and the short-answer
-    version of the same question is already available.
-    """
+    """The same question with options, when the material supports distractors."""
     quality = policy.quality
     key = _clean(short_answer.expected_answer)
     corpus = " ".join(result.text for result in evidence.supporting)
@@ -438,11 +343,7 @@ def _multiple_choice(
         for claim, rationale in chosen
     ]
 
-    # Phrased as a selection, built from the same predicate template rather
-    # than by editing the short-answer prompt. Mangling the wording produces
-    # "Which of these describes rows does INNER JOIN return?", and a question
-    # that reads wrongly is one a student answers by spotting the odd option
-    # rather than by knowing anything.
+    # Built from the template, not by editing the prompt, which mangles the wording.
     parts = split_predicate(short_answer.source_sentence, topic.title)
     template = parts[1] if parts else "What is {subject}?"
     if template == "What is {subject}?":
@@ -475,12 +376,7 @@ def _true_false(
     own_result: SearchResult,
     siblings: list[tuple[str, str, SearchResult]],
 ) -> list[QuestionCandidate]:
-    """Binary statements whose truth the source settles.
-
-    Both polarities are generated: a true one from the topic's own claim and a
-    false one attributing the neighbour's claim to it. A bank of only-false
-    true/false questions teaches students to answer false.
-    """
+    """Binary statements whose truth the source settles."""
     candidates: list[QuestionCandidate] = []
     own = split_predicate(own_sentence, topic.title)
     if own is None:
@@ -548,11 +444,7 @@ def _true_false(
 def _ordering(
     topic: TopicRef, result: SearchResult
 ) -> QuestionCandidate | None:
-    """An ordered procedure the source lays out.
-
-    Canonical order is stored as option identities, never as positions, so the
-    display can be shuffled without the answer key moving.
-    """
+    """An ordered procedure the source lays out."""
     steps = [s for s in sentences(result.text) if _ORDINAL.match(s)]
     if len(steps) < 3:
         return None
@@ -589,16 +481,9 @@ def _matching(
     own_result: SearchResult,
     siblings: list[tuple[str, str, SearchResult]],
 ) -> QuestionCandidate | None:
-    """Concepts paired with what the material says each does.
-
-    Needs at least two concepts the source defines distinctly. With one, there
-    is nothing to match; with two whose definitions overlap, the pairing is
-    ambiguous and the question is unmarkable.
-    """
+    """Concepts paired with what the material says each does."""
     pairs: list[tuple[str, str]] = []
-    # A matching question rests on every concept it pairs, so it cites every
-    # one of their pages. Citing only the topic's own page would leave most of
-    # the answer key unsourced, and the support gate is right to reject that.
+    # Citing only the topic's page would leave most of the key unsourced.
     refs = [_citation(own_result)]
     own = split_predicate(own_sentence, topic.title)
     if own is None:
@@ -685,12 +570,7 @@ def build_candidates(
     topic: TopicRef,
     policy: AssessmentPolicy | None = None,
 ) -> list[QuestionCandidate]:
-    """Every question this material could honestly be asked.
-
-    Ordered so the most valuable kinds survive the blueprint's caps: an
-    application question is worth more than a fourth recall item, and
-    truncating an unordered list would drop it by accident.
-    """
+    """Every question this material could honestly be asked."""
     active = policy or get_policy()
     limits = active.generation
 
@@ -724,11 +604,7 @@ def build_candidates(
     if own_sentence and own_result is not None:
         short = _short_answer(own_sentence, topic, own_result, siblings, active)
         if short is not None:
-            # One form per claim. Asking the same fact as a selection and again
-            # as an open answer is redundant for the student and duplicated for
-            # the bank; the multiple-choice version wins where the material
-            # supports distractors, because it is marked by comparison rather
-            # than by rubric and costs nothing to score.
+            # One form per claim. Multiple choice wins: marked by comparison.
             mcq = _multiple_choice(short, evidence, topic, siblings, active)
             accept(mcq if mcq is not None else short)
 
@@ -776,20 +652,7 @@ def supportable_skills(
     topic: TopicRef | None = None,
     policy: AssessmentPolicy | None = None,
 ) -> set[SkillType]:
-    """Which kinds of thinking this material can honestly be asked about.
-
-    Decided from what the material *contains* rather than from how long it is.
-    A passage laying out three numbered steps supports a procedural question
-    whatever its word count, and a two-hundred-word passage that defines one
-    term supports recall and nothing more. Judging by length alone is wrong in
-    both directions at once - it refuses questions the source plainly supports
-    and permits ones it does not.
-
-    A source of one sentence still supports recall and nothing beyond it.
-    Requesting application questions from it produces items whose answers are
-    not in the course, which is precisely the hallucination the blueprint
-    shortfall exists to avoid.
-    """
+    """Which kinds of thinking this material can honestly be asked about."""
     active = policy or get_policy()
     limits = active.generation
     words = explanatory_words(evidence)
@@ -797,8 +660,7 @@ def supportable_skills(
 
     skills = {SkillType.RECALL}
 
-    # Something the material explains the reason for, rather than merely
-    # states, can be asked about as understanding.
+    # A stated reason, not a mere statement, can be asked about as understanding.
     if words >= limits.sparse_word_threshold or _PURPOSE.search(corpus):
         skills.add(SkillType.UNDERSTANDING)
 
@@ -809,8 +671,7 @@ def supportable_skills(
     if _siblings(evidence, named, topic.title if topic else ""):
         skills.add(SkillType.ANALYSIS)
 
-    # An ordered procedure in the source is exactly what a procedural question
-    # asks about. Its presence settles the matter; its length does not.
+    # Its presence settles the matter; its length does not.
     if any(
         sum(1 for s in sentences(result.text) if _ORDINAL.match(s)) >= 3
         for result in evidence.supporting
@@ -821,9 +682,7 @@ def supportable_skills(
     if _EXAMPLE_MARKER.search(corpus) or words >= limits.application_word_threshold:
         skills.add(SkillType.APPLICATION)
 
-    # Transfer asks a student to carry a rule to a case the material does not
-    # cover. That needs both a stated rule and enough around it to be sure the
-    # rule is the point, so it is the one skill still gated on volume.
+    # Needs a stated rule plus context, so it is the one skill gated on volume.
     if words >= limits.application_word_threshold and SkillType.ANALYSIS in skills:
         skills.add(SkillType.TRANSFER)
 

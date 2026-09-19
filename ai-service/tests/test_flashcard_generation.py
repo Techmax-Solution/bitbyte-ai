@@ -1,11 +1,4 @@
-"""Flashcard generation acceptance tests.
-
-The specification's mandatory cases for building cards, in its order.
-
-Nearly all of them are one question asked in different ways: can the deck
-contain something the student's materials do not say? Every test here exists
-because there is a plausible implementation that answers yes.
-"""
+"""Flashcard generation acceptance tests."""
 
 from __future__ import annotations
 
@@ -102,11 +95,7 @@ def test_the_card_question_does_not_contain_its_own_answer() -> None:
 
 
 def test_a_source_teaching_addition_produces_no_other_arithmetic() -> None:
-    """The product's defining rule, checked on its own example.
-
-    A generator that knows arithmetic would happily produce multiplication
-    cards from an addition slide. This one reads sentences, so it cannot.
-    """
+    """The product's defining rule, checked on its own example."""
     _, outcome = generate("Addition", [result(ADDITION_ONLY, page=2)])
 
     assert outcome.status is GenerationStatus.GENERATED
@@ -143,11 +132,7 @@ def test_a_slide_holding_only_the_word_generates_nothing() -> None:
 
 
 def test_a_topic_in_scope_with_no_teaching_material_is_blocked() -> None:
-    """In scope and not taught is a different sentence from not covered.
-
-    The student is missing a file, not studying the wrong course, and the
-    response has to say which.
-    """
+    """In scope and not taught is a different sentence from not covered."""
     _, outcome = generate(
         "Multiplication",
         [outline("Week 3: Multiplication and division"), result(ADDITION_ONLY, page=2)],
@@ -483,11 +468,7 @@ def test_a_card_keeping_one_source_stays_valid_with_updated_refs() -> None:
 
 
 def test_reprocessing_a_file_does_not_make_its_cards_stale() -> None:
-    """New chunk identifiers for the same pages are not a deletion.
-
-    Every re-extraction mints fresh identifiers. Comparing identity alone would
-    call a whole course's decks stale after a routine reprocess.
-    """
+    """New chunk identifiers for the same pages are not a deletion."""
     original = result(INNER_JOIN, page=5)
     grounded = card(source_refs=[SourceCitation.from_search_result(original)])
 
@@ -552,9 +533,7 @@ def test_a_constructed_example_says_it_was_constructed() -> None:
     """Citing a page for an example that never appeared on it is a fabrication."""
     from app.flashcards.assets import build_asset
 
-    # A rule stated at length, with no worked example beside it. Long enough
-    # to clear the Phase 2 explanatory-evidence threshold, because material
-    # that thin is correctly refused before it reaches an asset builder.
+    # Long enough to clear the Phase 2 threshold; thinner material is refused.
     source = result(
         "Addition combines two quantities into a single total. The rule holds "
         "for any two whole numbers, and 2 + 2 = 4 under it. Adding is "

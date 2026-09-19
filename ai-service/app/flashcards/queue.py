@@ -1,32 +1,4 @@
-"""Building a review queue.
-
-Which cards to show now, in what order, and how many of them fit.
-
-The constraint that shapes everything is the time budget. Phase 4 allocated ten
-minutes of flashcard review inside a student's evening; returning every due
-card is not a fuller queue, it is a queue nobody finishes, and a plan whose
-activities cannot be completed stops being believed after about a week. So the
-queue is cut to what fits and the remainder is reported as deferred rather than
-quietly omitted.
-
-Ordering is the other half. Cards are not shown by date, because a card three
-weeks overdue has decayed much further than one due this morning and putting
-them in date order leaves the worst-forgotten cards last. The priority is
-overdue-ness relative to the interval the card had earned, which is the honest
-measure of how much has been lost.
-
-Two limits protect the student rather than the plan:
-
-- **New cards are rationed.** Generation produces a topic's cards in one batch;
-  introducing all of them at once makes a first session of forty unfamiliar
-  cards and a second session nobody opens.
-- **No single topic may dominate.** A topic with a large backlog would
-  otherwise crowd out every other course the student is due to review, which is
-  precisely the cross-course starvation Phase 4 works to avoid.
-
-Nothing here decides *whether* the student reviews today, or which course they
-study. Phase 4 owns that; this fulfils a scheduled requirement.
-"""
+"""Building a review queue."""
 
 from __future__ import annotations
 
@@ -58,13 +30,7 @@ def _as_utc(moment: datetime) -> datetime:
 
 
 def end_of_local_day(now: datetime, timezone: str) -> datetime:
-    """The last instant of the student's current calendar day, in UTC.
-
-    Due dates are absolute instants, but "due today" is a question about
-    somebody's calendar. A card due at 23:30 in Accra is due today for a
-    student in Accra and tomorrow for a server in UTC, and comparing against
-    server time would hide it from them until the following evening.
-    """
+    """The last instant of the student's current calendar day, in UTC."""
     zone = resolve_timezone(timezone)
     local = _as_utc(now).astimezone(zone)
     end = local.replace(hour=23, minute=59, second=59, microsecond=999999)
@@ -87,9 +53,7 @@ def due_status(
     moment = _as_utc(now)
 
     if state.state in {SchedulerState.LEARNING, SchedulerState.RELEARNING}:
-        # Learning steps are measured in minutes, so they are compared against
-        # the clock rather than against the end of the day: a card due in ten
-        # minutes is not due now.
+        # Minutes, so compared against the clock: a card due in ten minutes is not due.
         return DueStatus.LEARNING if due_at > moment else DueStatus.DUE
 
     if due_at <= moment:
@@ -116,12 +80,7 @@ def _priority(
     status: DueStatus,
     now: datetime,
 ) -> tuple[float, list[str]]:
-    """How badly this card needs reviewing, and why.
-
-    Relative overdue-ness dominates: a card two days past a three-day interval
-    has decayed further than one two days past a three-month interval, and
-    absolute lateness would rank them the wrong way round.
-    """
+    """How badly this card needs reviewing, and why."""
     reasons: list[str] = []
     overdue = _overdue_days(state, now)
     interval = max(1.0, state.current_interval_days)
@@ -131,8 +90,7 @@ def _priority(
         SchedulerState.LEARNING,
         SchedulerState.RELEARNING,
     }:
-        # A card in a learning step is mid-acquisition. Finishing it is worth
-        # more than starting something else.
+        # Finishing it is worth more than starting something else.
         score += 100.0
         reasons.append("in_learning_step")
 
@@ -158,13 +116,7 @@ def _priority(
 
 
 def _interleave(cards: list[QueuedCard], policy: FlashcardPolicy) -> list[QueuedCard]:
-    """Stop one topic from filling the session.
-
-    Cards stay in priority order within a topic; what changes is that a topic
-    which has already taken its share yields to the next one. The alternative -
-    strict priority - gives a student with a big backlog in one topic a session
-    that is entirely that topic, however many other courses are due.
-    """
+    """Stop one topic from filling the session."""
     if not cards:
         return cards
 
@@ -196,12 +148,7 @@ def _interleave(cards: list[QueuedCard], policy: FlashcardPolicy) -> list[Queued
 def build_queue(
     request: ReviewQueueRequest, policy: FlashcardPolicy | None = None
 ) -> ReviewQueue:
-    """The cards to review now, ordered and cut to fit.
-
-    Cards and their schedule states arrive in the request. Laravel owns both,
-    and a queue built from this service's own mirror of somebody's due dates
-    would be a queue for a week that no longer exists.
-    """
+    """The cards to review now, ordered and cut to fit."""
     active = policy or get_policy()
     limits = active.queue
     now = _as_utc(request.now or datetime.now(UTC))
@@ -214,8 +161,7 @@ def build_queue(
     skipped_unreviewable = 0
 
     for card in request.cards:
-        # A stale, invalid or archived card never enters a normal queue. It has
-        # stopped being course-grounded, and reviewing it would have the
+        # It has stopped being course-grounded, and reviewing it would have the
         # student practise something the materials no longer support.
         if card.status is not CardStatus.ACTIVE:
             skipped_unreviewable += 1
@@ -328,9 +274,7 @@ def _fit(
         if budget_seconds is not None and spent + queued.estimated_seconds > (
             budget_seconds
         ):
-            # A card that does not fit is skipped rather than ending the queue:
-            # a short factual card may still fit where a long application card
-            # did not.
+            # Skipped, not terminal: a short card may fit where a long one did not.
             continue
         selected.append(queued)
         spent += queued.estimated_seconds
@@ -359,11 +303,6 @@ def _distribution(cards: list[QueuedCard], by_topic: bool) -> dict[str, int]:
 def remaining_after(
     queue: ReviewQueue, completed_card_uuids: list[UUID]
 ) -> list[QueuedCard]:
-    """What is left of a queue after an interrupted session.
-
-    A dropped connection costs the student nothing they already submitted: the
-    reviews are Laravel's, and the queue is rebuilt from what remains rather
-    than restarted.
-    """
+    """What is left of a queue after an interrupted session."""
     done = set(completed_card_uuids)
     return [q for q in queue.cards if q.card.uuid not in done]

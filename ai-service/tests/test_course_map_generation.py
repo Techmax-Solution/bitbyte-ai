@@ -1,12 +1,4 @@
-"""End-to-end course map proposals.
-
-The mandatory cases for this phase, and nearly all of them are the same test
-asked in different words: the service must not invent course content.
-
-Coverage is injected rather than retrieved, so these run without a database.
-What is being checked here is the pipeline's judgement about structure, and the
-coverage engine has its own tests next door.
-"""
+"""End-to-end course map proposals."""
 
 from uuid import UUID, uuid4
 
@@ -121,23 +113,14 @@ def test_a_bulleted_syllabus_yields_exactly_its_bullets() -> None:
 
 
 def test_a_bare_heading_yields_one_topic_and_invents_no_children() -> None:
-    """The mandatory sparse-content case.
-
-    A syllabus reading only "Arithmetic Operations" declares one topic. Guessing
-    that it means addition, subtraction, multiplication and division would be
-    the model's knowledge of arithmetic, not the lecturer's syllabus.
-    """
+    """The mandatory sparse-content case."""
     proposal = build([outline("Arithmetic Operations")])
 
     assert titles(proposal) == ["Arithmetic Operations"]
 
 
 def test_a_slide_teaching_only_addition_produces_only_addition() -> None:
-    """The mandatory single-topic case.
-
-    The other three operations are nowhere in the bytes, so there is no path by
-    which they could become topics.
-    """
+    """The mandatory single-topic case."""
     proposal = build([unit("1 + 1 = 2", heading="Addition")])
 
     assert titles(proposal) == ["Addition"]
@@ -154,12 +137,7 @@ def test_an_empty_course_proposes_nothing() -> None:
 
 
 def test_an_instruction_in_a_heading_creates_no_topic() -> None:
-    """The mandatory prompt injection case.
-
-    Nothing in the structural path consults a model, so the attack has nowhere
-    to land: the string is not a heading that names a topic, and no topic is
-    created from it.
-    """
+    """The mandatory prompt injection case."""
     proposal = build(
         [
             unit(
@@ -208,12 +186,7 @@ def test_every_proposed_title_appears_in_a_source_it_cites() -> None:
 
 
 def test_a_syllabus_topic_with_no_teaching_material_is_a_gap() -> None:
-    """The distinction the whole phase turns on.
-
-    All four operations are on the course. Only one can be studied. A map that
-    reported four covered topics would send the student to revise three things
-    their materials never teach.
-    """
+    """The distinction the whole phase turns on."""
     taught = {merge_key("Addition")}
 
     def coverage(title: str) -> CoverageAssessment:

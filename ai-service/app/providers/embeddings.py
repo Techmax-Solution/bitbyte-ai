@@ -1,13 +1,4 @@
-"""Embedding provider.
-
-Behind an interface so the model can change without touching retrieval. Changing
-provider must never require re-uploading or re-extracting a document: embeddings
-are regenerated from stored retrieval chunks.
-
-Every provider reports its model name and dimensions, which are stored on each
-chunk. Mixing vectors from different models in one index would silently corrupt
-similarity search, so the index records what produced it.
-"""
+"""Embedding provider."""
 
 from __future__ import annotations
 
@@ -25,11 +16,7 @@ logger = structlog.get_logger(__name__)
 
 
 class EmbeddingUnavailable(Exception):
-    """The provider is not configured or cannot be reached.
-
-    Distinct from "the text could not be embedded": one is operational and may
-    resolve on retry, the other is a property of the input.
-    """
+    """The provider is not configured or cannot be reached."""
 
 
 @dataclass
@@ -60,12 +47,7 @@ class EmbeddingProvider(Protocol):
 
 
 class AzureOpenAIEmbeddings:
-    """Azure OpenAI embeddings.
-
-    Chosen because the subscription and credit already exist there, keeping the
-    number of vendors down. The provider interface means moving to Voyage or
-    OpenAI direct is a configuration change rather than a rewrite.
-    """
+    """Azure OpenAI embeddings."""
 
     def __init__(
         self,
@@ -149,19 +131,7 @@ class AzureOpenAIEmbeddings:
 
 
 class HashingEmbeddings:
-    """Deterministic local embeddings, used when no provider is configured.
-
-    Not a semantic model: it hashes token trigrams into a fixed vector space.
-    Similar text produces similar vectors because shared tokens hash to shared
-    dimensions, which is enough to exercise indexing, ranking and the whole
-    retrieval pipeline offline and in tests.
-
-    It is deliberately weak at paraphrase. That is acceptable here because the
-    hybrid retriever also runs lexical search, and because the product's
-    correctness properties - course isolation, evidence sufficiency, citation
-    validity - do not depend on embedding quality. Real semantic retrieval
-    arrives the moment credentials are configured.
-    """
+    """Deterministic local embeddings, used when no provider is configured."""
 
     MODEL = "hashing-local-v1"
 
@@ -221,12 +191,7 @@ def _tokenise(text: str) -> list[str]:
 
 
 def get_embedding_provider() -> EmbeddingProvider:
-    """Return the configured provider, falling back to local hashing.
-
-    The fallback keeps the whole pipeline runnable and testable without
-    credentials. It is reported in logs and stored on every chunk, so vectors
-    produced this way are never mistaken for semantic ones.
-    """
+    """Return the configured provider, falling back to local hashing."""
     azure = AzureOpenAIEmbeddings()
     if azure.is_configured:
         return azure

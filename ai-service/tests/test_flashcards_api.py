@@ -1,15 +1,4 @@
-"""Flashcard endpoint contract and evaluation harness.
-
-Two things here that the unit tests cannot see: that the routes are
-authenticated like every other internal route, and that the request and
-response shapes round-trip so a caller can send back what it was given.
-
-The evaluation harness runs the whole fixture set through generation and
-measures it. The point is not that the numbers are good; it is that they exist
-and are computed the same way every time, so that when a model is wired into
-card phrasing the regression shows up as a number moving rather than as a
-student noticing.
-"""
+"""Flashcard endpoint contract and evaluation harness."""
 
 from __future__ import annotations
 

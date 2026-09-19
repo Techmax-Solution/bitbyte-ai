@@ -1,21 +1,4 @@
-"""Past exam papers, tagged to topics.
-
-Descriptive only. This module records that a topic appeared in a paper the
-student uploaded, with the paper and the question, and stops there.
-
-It does not predict. No likelihood, no ranking by expected appearance, no
-"focus here" score. The temptation is obvious and the product reason against it
-is stronger than the modelling reason: a student who reorganises a week of
-revision around a predicted question and then sits a paper that asks something
-else has been actively harmed by the tool. Three past papers are not a sample
-anyone can forecast from, and the confidence a percentage projects is not
-confidence the evidence supports.
-
-What is honest, and genuinely useful, is the observation itself: this topic was
-examined in two of the three papers you uploaded, and here are the questions.
-The student draws their own conclusion, which is the one they were going to draw
-anyway and can now check against the actual paper.
-"""
+"""Past exam papers, tagged to topics."""
 
 from __future__ import annotations
 
@@ -47,11 +30,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 class TopicExamHistory:
-    """Where and how often one topic has been examined.
-
-    A plain count of papers and the questions themselves. Nothing derived, so
-    there is nothing here that could be mistaken for a forecast.
-    """
+    """Where and how often one topic has been examined."""
 
     def __init__(self, topic_key: str) -> None:
         self.topic_key = topic_key
@@ -93,12 +72,7 @@ def _title_pattern(title: str) -> re.Pattern[str] | None:
 
 
 def _questions(unit: SourceUnit) -> list[str]:
-    """Split a paper into questions, falling back to sentences.
-
-    A question that cannot be delimited is still evidence the topic was
-    examined, so an unsplittable page contributes its sentences rather than
-    nothing.
-    """
+    """Split a paper into questions, falling back to sentences."""
     lines = unit.normalized_text.split("\n")
     blocks: list[list[str]] = []
 
@@ -117,12 +91,7 @@ def _questions(unit: SourceUnit) -> list[str]:
 def tag_past_questions(
     candidates: list[TopicCandidate], units: list[SourceUnit]
 ) -> dict[str, TopicExamHistory]:
-    """Record which topics each past paper examined.
-
-    Keyed by topic merge key. A topic with no exam history is absent rather than
-    present with a zero, so nothing downstream can read an absence as a low
-    probability.
-    """
+    """Record which topics each past paper examined."""
     papers = [
         unit for unit in units if unit.material_type is MaterialType.PAST_QUESTIONS
     ]

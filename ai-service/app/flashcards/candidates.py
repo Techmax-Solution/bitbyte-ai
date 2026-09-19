@@ -1,35 +1,4 @@
-"""Finding what a source can be asked about.
-
-Turning a passage into candidate questions, by reading it rather than by
-knowing the subject.
-
-Every candidate here is derived from a sentence the lecturer wrote. The
-question is that sentence's subject and verb turned into an interrogative; the
-answer is the rest of the sentence. That construction is deliberately
-mechanical, and it is what makes the central product rule hold by construction
-rather than by tuning: a source teaching only addition cannot produce a
-multiplication card, because there is no multiplication sentence to turn into
-one.
-
-The cost is that the questions read plainly. "What does INNER JOIN return?"
-rather than something a good tutor might phrase more invitingly. That trade is
-the right way round - a plain question backed by the lecturer's own sentence is
-worth more to a student than a well-phrased one backed by a model's general
-knowledge of databases - and a generation provider can improve the phrasing
-later behind the same quality gate.
-
-Two design choices are worth naming:
-
-**Card types come from sentence shape, not from a quota.** A source with an
-ordered procedure yields a PROCEDURAL card; one defining two neighbouring
-concepts yields COMPARISON and MISCONCEPTION cards. Asking for "two of each
-type" would produce types the material cannot support, which is exactly how
-decks fill up with questions that have no answer in the course.
-
-**Nothing here decides what is published.** These are candidates. Every one of
-them goes through the quality gate, and most of what makes a deck good is what
-that gate throws away.
-"""
+"""Finding what a source can be asked about."""
 
 from __future__ import annotations
 
@@ -58,27 +27,21 @@ from app.tutor.schemas import ContentProvenance
 logger = structlog.get_logger(__name__)
 
 
-# A purpose clause turns a definition into a conceptual question: not what the
-# thing is, but why it is done. These are the cards that separate understanding
-# from vocabulary.
+# Not what the thing is but why: the cards separating understanding from vocabulary.
 _PURPOSE = re.compile(
     r"\b(?:so\s+that|in\s+order\s+to|to\s+ensure|to\s+reduce|to\s+avoid|"
     r"because|which\s+allows|allowing)\b",
     re.IGNORECASE,
 )
 
-# An ordered procedure. Anchored to the start of a sentence, because that is
-# where a step marker actually appears - and because matching mid-sentence
-# treats "Applying second normal form proceeds in order" as a step and then
-# strips the word "second" out of the topic's own name.
+# Anchored: mid-sentence matching strips "second" out of "second normal form".
 _ORDINAL = re.compile(
     r"^\s*(first|second|secondly|third|thirdly|next|then|finally|"
     r"step\s+\d+|\d+[.)])\b[,:]?\s*",
     re.IGNORECASE,
 )
 
-# Arithmetic and other stated equalities: the one place a fact is small enough
-# to be its own card without being trivial.
+# The one place a fact is small enough to be its own card without being trivial.
 _EQUALITY = re.compile(r"(\d+\s*[+\-*/x×]\s*\d+)\s*=\s*(-?\d+(?:\.\d+)?)")
 
 # A source's own worked example.
@@ -86,8 +49,7 @@ _EXAMPLE_MARKER = re.compile(
     r"\b(for example|for instance|e\.?g\.?|consider|suppose)\b", re.IGNORECASE
 )
 
-# Slide furniture. A heading is not a claim, and "what is the title of this
-# slide" is the emptiest card a generator can produce.
+# A heading is not a claim, and "what is this slide called" is the emptiest card.
 _FURNITURE = re.compile(
     r"^\s*(week\s+\d+|lecture\s+\d+|slide\s+\d+|chapter\s+\d+|outline|agenda|"
     r"contents|summary|introduction|overview|references)\b",
@@ -99,12 +61,7 @@ _WEAK_ANSWER_START = re.compile(r"^(it|this|that|they|these|those|he|she)\b", re
 
 
 def _head_noun(text: str) -> str:
-    """The first content word of an object phrase, for a natural question.
-
-    "rows where the join condition matches" -> "rows", giving "What rows does
-    an INNER JOIN return?" rather than the flatter "What does INNER JOIN
-    return?".
-    """
+    """The first content word of an object phrase, for a natural question."""
     for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]*", text):
         lowered = token.lower()
         if lowered in {"a", "an", "the", "only", "all", "any", "every", "no"}:
@@ -131,10 +88,7 @@ def _citation(result: SearchResult) -> SourceCitation:
 
 
 def _difficulty_for(card_type: CardType) -> CardDifficulty:
-    """How much retrieval effort this kind of card asks for.
-
-    A property of the question, not of the person answering it.
-    """
+    """How much retrieval effort this kind of card asks for."""
     return {
         CardType.FACTUAL: CardDifficulty.EASY,
         CardType.MISCONCEPTION: CardDifficulty.MEDIUM,
@@ -165,9 +119,7 @@ def _candidate(
         source_refs=[_citation(result)],
         source_sentence=sentence,
         source_chunk_uuid=result.chunk_uuid,
-        # Stable across regenerations: the same claim read from the same place
-        # produces the same key, which is what lets a student's edit survive a
-        # regeneration instead of being duplicated by it.
+        # The same claim from the same place gives the same key, so an edit survives.
         origin_key=(
             f"{slug(topic_title)}:{card_type.value}:{slug(_clean(answer))[:60]}"
         ),
@@ -187,8 +139,7 @@ def _from_definition(
     _, template, answer = parts
 
     head = _head_noun(answer)
-    # Only use the head noun when the phrasing needs it; "What is X?" reads
-    # worse with one inserted.
+    # "What is X?" reads worse with a head noun inserted.
     head_prefix = f"{head} " if "{head}" in template and head else ""
     question = template.format(subject=topic_title, head=head_prefix)
 
@@ -201,12 +152,7 @@ def _from_definition(
 def _from_acronym(
     sentence: str, result: SearchResult, topic_title: str
 ) -> FlashcardCandidate | None:
-    """An expansion the source spells out.
-
-    Deliberately produces one card for the whole expansion rather than one per
-    letter. The letter-by-letter deck is the specification's own example of a
-    generator producing volume instead of value.
-    """
+    """An expansion the source spells out."""
     match = re.search(
         r"\b([A-Z]{2,8})\b\s+stands\s+for\s+(.+)", sentence, re.IGNORECASE
     )
@@ -226,11 +172,7 @@ def _from_acronym(
 def _from_equality(
     sentence: str, result: SearchResult, topic_title: str
 ) -> list[FlashcardCandidate]:
-    """Stated arithmetic.
-
-    The only kind of one-token answer worth a card, and the reason the answer
-    length floor allows it.
-    """
+    """Stated arithmetic."""
     found = []
     for expression, value in _EQUALITY.findall(sentence):
         expression = _clean(expression)
@@ -300,8 +242,7 @@ def _from_example(
         body = _clean(re.sub(_EXAMPLE_MARKER, "", sentence, count=1))
         if len(body.split()) < 6:
             continue
-        # Split the setup from the outcome so the question can pose one and ask
-        # for the other, rather than showing both.
+        # So the question can pose one and ask for the other, not show both.
         split = re.split(r"\b(returns?|gives?|yields?|produces?|results? in)\b",
                          body, maxsplit=1, flags=re.IGNORECASE)
         if len(split) < 3:
@@ -326,12 +267,7 @@ def _from_example(
 def _sibling_definitions(
     evidence: TopicEvidence, names: list[str], topic_title: str
 ) -> list[tuple[str, str, SearchResult]]:
-    """Neighbouring concepts the same material defines.
-
-    Strict name matching, for the reason Phase 5 learned the hard way: "INNER
-    JOIN" and "LEFT JOIN" share the word "join", and a loose match compares a
-    definition with itself.
-    """
+    """Neighbouring concepts the same material defines."""
     found: list[tuple[str, str, SearchResult]] = []
     topic_keys = stems(topic_title)
     for name in names:
@@ -352,13 +288,7 @@ def _comparison_and_misconception(
     own_result: SearchResult,
     siblings: list[tuple[str, str, SearchResult]],
 ) -> list[FlashcardCandidate]:
-    """Cards that turn on telling two things apart.
-
-    The most valuable cards a course deck can contain, and the ones a generator
-    working from a single passage never produces. They exist here only when the
-    material defines both concepts, so the distinction being tested is the
-    course's own.
-    """
+    """Cards that turn on telling two things apart."""
     candidates: list[FlashcardCandidate] = []
     for name, sentence, result in siblings[:2]:
         contrast = sentence[0].lower() + sentence[1:] if sentence else sentence
@@ -373,15 +303,11 @@ def _comparison_and_misconception(
                 f"Both are described in your materials: {result.citation()}."
             ),
         )
-        # A comparison draws on two pages and must cite both. Citing only the
-        # topic's own page would leave half the answer unsourced, and the
-        # support gate is right to reject that.
+        # Citing only the topic's page would leave half the answer unsourced.
         comparison.source_refs = [_citation(own_result), _citation(result)]
         candidates.append(comparison)
 
-        # A misconception card asserts the *sibling's* behaviour of this topic
-        # and asks the student to reject it. The answer is False plus the
-        # correction, both from the material.
+        # Asserts the sibling's behaviour and asks the student to reject it.
         sibling_parts = split_predicate(sentence, name)
         if sibling_parts is None:
             continue
@@ -389,10 +315,7 @@ def _comparison_and_misconception(
         claim = _clean(sibling_object)
         if len(claim.split()) < 3 or len(claim.split()) > 18:
             continue
-        # Attributed to the sibling's sentence, because that is the claim
-        # being tested. Both pages are cited: the misconception comes from one
-        # and the correction from the other, and a student checking either
-        # should land somewhere that says what the card says.
+        # Both pages cited: the misconception from one, the correction from the other.
         misconception = _candidate(
             f"True or false: {topic_title} gives {claim}",
             "False.",
@@ -420,12 +343,7 @@ def build_candidates(
     sibling_titles: list[str] | None = None,
     policy: FlashcardPolicy | None = None,
 ) -> list[FlashcardCandidate]:
-    """Every question this material could honestly be asked.
-
-    Ordered so that the most valuable kinds survive the per-type caps applied
-    later: a comparison card is worth more than a fourth factual recall, and
-    truncating an unordered list would drop it by accident.
-    """
+    """Every question this material could honestly be asked."""
     active = policy or get_policy()
     limits = active.generation
     concepts = [c for c in (important_concepts or []) if c.strip()]
@@ -503,11 +421,7 @@ def build_candidates(
 
 
 def explanatory_words(evidence: TopicEvidence) -> int:
-    """How much the supporting material actually says.
-
-    Used to decide how many cards a topic can honestly support. A topic with
-    one sentence behind it gets two cards, not ten.
-    """
+    """How much the supporting material actually says."""
     return sum(
         result.word_count or len(result.text.split())
         for result in evidence.supporting
@@ -515,9 +429,5 @@ def explanatory_words(evidence: TopicEvidence) -> int:
 
 
 def has_weak_answer_start(answer: str) -> bool:
-    """Whether an answer opens with a pronoun with no referent on the card.
-
-    "It returns matching rows" is a fine sentence in a paragraph and a poor
-    flashcard answer, because the card does not contain what "it" was.
-    """
+    """Whether an answer opens with a pronoun with no referent on the card."""
     return bool(_WEAK_ANSWER_START.match(answer.strip()))

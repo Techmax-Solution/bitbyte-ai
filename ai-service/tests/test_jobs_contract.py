@@ -1,8 +1,4 @@
-"""Contract tests for the Laravel <-> AI job surface.
-
-These encode the integration contract. If a change breaks one of these, it is a
-breaking change for the backend team, not just a local refactor.
-"""
+"""Contract tests for the Laravel <-> AI job surface."""
 
 from uuid import uuid4
 

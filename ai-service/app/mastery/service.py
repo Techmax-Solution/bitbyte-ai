@@ -1,26 +1,4 @@
-"""Recomputing mastery, and keeping the answer the same however it is reached.
-
-The one property this module exists to guarantee:
-
-    **An incremental update and a full rebuild must produce the same snapshot.**
-
-Both paths run the same calculation over the same evidence. That sounds
-trivially true and is easy to lose: the tempting optimisation is to fold new
-evidence into an existing score without revisiting the old, and it breaks
-immediately, because recency weighting means yesterday's evidence is worth
-something different today. A model where "add one answer" and "recompute
-everything" disagree is one where a student's estimate depends on the order
-their queue happened to drain.
-
-So `recalculate` always computes from the whole evidence set. What "incremental"
-buys is not skipping work but skipping *re-fetching*: the caller passes the
-evidence it already has plus whatever is new, and deduplication handles the
-overlap.
-
-Everything here is a pure function of its inputs. Nothing is persisted; Laravel
-holds the evidence and the snapshots. That is what makes a rebuild safe to run
-at any time and what keeps there being one system of record.
-"""
+"""Recomputing mastery, and keeping the answer the same however it is reached."""
 
 from __future__ import annotations
 
@@ -51,14 +29,7 @@ logger = structlog.get_logger(__name__)
 
 
 class TopicContext(BaseModel):
-    """What Laravel knows about a topic that the evidence cannot say.
-
-    The course map's structure, the previous snapshot, and whether the material
-    covers the topic at all. Sent rather than looked up, for the same reason
-    every other phase does it: the confirmed map is Laravel's, and a mastery
-    estimate built on this service's own idea of the topic would ignore every
-    edit the student made.
-    """
+    """What Laravel knows about a topic that the evidence cannot say."""
 
     topic_uuid: UUID
     title: str = ""
@@ -92,12 +63,7 @@ def recalculate(
     prerequisites: dict[UUID, TopicMasterySnapshot] | None = None,
     policy: MasteryPolicy | None = None,
 ) -> RecalculationResult:
-    """Recompute one topic from its evidence.
-
-    `events` is every event for this topic, not only the new ones. Passing only
-    the new ones would produce a different answer from a rebuild, because the
-    weight of old evidence changes as it ages.
-    """
+    """Recompute one topic from its evidence."""
     active = policy or get_policy()
     moment = now or utcnow()
     previous = context.previous_snapshot
@@ -151,18 +117,7 @@ def rebuild(
     now: datetime | None = None,
     policy: MasteryPolicy | None = None,
 ) -> list[RecalculationResult]:
-    """Recompute every topic from evidence history.
-
-    The safe path after an algorithm change, a bug fix, a question
-    invalidation or a migration. Runs the same calculation as an incremental
-    update, so a rebuild can be used to check one: if they disagree, the
-    incremental path is wrong.
-
-    Prerequisite snapshots are resolved in two passes, because a topic's
-    prerequisite signal depends on its prerequisites' estimates and those are
-    being computed in the same run. Computing them once and then reading them is
-    simpler and more predictable than trying to order the topics.
-    """
+    """Recompute every topic from evidence history."""
     active = policy or get_policy()
     moment = now or utcnow()
 
@@ -220,17 +175,7 @@ def course_summary(
     course_title: str = "",
     policy: MasteryPolicy | None = None,
 ) -> CourseMasterySummary:
-    """How a course stands, as counts rather than as a number.
-
-    Deliberately not an average of topic scores. Averaging lets two well-known
-    topics hide four nobody has been asked about, and produces something that
-    looks like a grade while describing nothing in particular - which is exactly
-    what this model is not allowed to be.
-
-    The honest headline is `evidence_coverage`: the share of topics there is
-    enough evidence to say anything about. It describes how much is known rather
-    than implying how good the student is.
-    """
+    """How a course stands, as counts rather than as a number."""
     active = policy or get_policy()
     counts = dict.fromkeys(MasteryState, 0)
     needs_attention: list[UUID] = []

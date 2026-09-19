@@ -1,13 +1,4 @@
-"""Indexing and search against a real database.
-
-These exist because unit tests over hand-built `SearchResult` objects cannot see
-what the database actually stores. `material_type` was silently defaulting to
-"pdf" for every chunk while a green unit test asserted outline behaviour on a
-result it had constructed itself.
-
-Skipped automatically when Postgres is unreachable, so the suite stays green
-without Docker. Run `docker compose up -d postgres` to exercise them.
-"""
+"""Indexing and search against a real database."""
 
 from uuid import uuid4
 
@@ -110,11 +101,7 @@ ADDITION = (
 
 
 def test_material_type_is_stored_not_defaulted(session) -> None:
-    """Regression: every chunk was written as "pdf" whatever it came from.
-
-    `_persist_chunks` never set the column, so the default won. A syllabus
-    became indistinguishable from a lecture, and scope evidence was lost.
-    """
+    """Regression: every chunk was written as "pdf" whatever it came from."""
     course, material = uuid4(), uuid4()
     units = [
         make_unit(

@@ -1,9 +1,4 @@
-"""Retrieval and grounded answering endpoints.
-
-Internal only: Laravel calls these, the frontend never does. Course scope is a
-required field on every request rather than an optional filter, so an unscoped
-search cannot be expressed.
-"""
+"""Retrieval and grounded answering endpoints."""
 
 from uuid import UUID
 
@@ -51,11 +46,7 @@ def _filters(request: SearchRequest) -> SearchFilters:
 
 @router.post("/search", dependencies=[Depends(require_internal_auth)])
 async def search_endpoint(request: SearchRequest) -> dict:
-    """Course-scoped hybrid retrieval.
-
-    Returns candidates with their citations and reliability, so the caller can
-    judge the evidence rather than trusting a rank alone.
-    """
+    """Course-scoped hybrid retrieval."""
     with session_scope() as session:
         results = search(session, request.query, _filters(request), request.top_k)
         return {
@@ -84,11 +75,7 @@ async def search_endpoint(request: SearchRequest) -> dict:
 
 @router.post("/answer", dependencies=[Depends(require_internal_auth)])
 async def answer_endpoint(request: AnswerRequest) -> dict:
-    """Grounded answer, or an honest statement that evidence is insufficient.
-
-    Insufficient evidence returns 200 with answerability set, not an error: it
-    is a normal product outcome rather than a failure.
-    """
+    """Grounded answer, or an honest statement that evidence is insufficient."""
     scope = (
         SourceScope.COURSE_PLUS_SUPPLEMENTARY
         if request.allow_supplementary

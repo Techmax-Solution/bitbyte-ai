@@ -1,23 +1,4 @@
-"""Course roadmaps.
-
-The learning sequence inside one course: what to study, in what order, and
-roughly when — but never at what time.
-
-A roadmap is not a calendar. Scheduling a semester minute by minute produces a
-plan that is wrong on the first day and unrevisable on the second, because
-every later entry depends on the student having done the earlier ones exactly
-when predicted. So a roadmap holds sequence, priority and a recommended window,
-and the mission decides what actually happens tonight.
-
-The recommended window is a range rather than a date for the same reason. "Some
-time in the next fortnight, and before the exam" is both honest and useful;
-"Thursday at 18:20" is neither.
-
-Confidence falls when the course map is unconfirmed. A roadmap over an
-unverified AI proposal is still worth having — a student who has not yet
-reviewed their map should not be left with nothing — but it must not be
-presented with the authority of one they checked.
-"""
+"""Course roadmaps."""
 
 from __future__ import annotations
 
@@ -54,14 +35,7 @@ DEFAULT_HORIZON_DAYS = 21
 
 
 def _sequence_topics(course: CourseSnapshot) -> list[UUID]:
-    """Order topics so prerequisites come before what depends on them.
-
-    A depth-first walk over the prerequisite graph, falling back to the course
-    map's own sequence. Phase 3 already rejected cycles, but this runs over
-    data Laravel owns and may have edited, so a cycle is tolerated here rather
-    than raised: a topic already being visited is skipped, which degrades the
-    order without losing the topic.
-    """
+    """Order topics so prerequisites come before what depends on them."""
     by_uuid = {topic.uuid: topic for topic in course.topics}
     ordered: list[UUID] = []
     visiting: set[UUID] = set()
@@ -92,13 +66,7 @@ def _window(
     total: int,
     today: date,
 ) -> tuple[date, date]:
-    """When a topic should be studied, as a range.
-
-    Work is spread across the time before the assessment in course order, so
-    early topics are recommended early and later ones later. The range is
-    deliberately wide: the point is to say "this comes before that, and all of
-    it before the exam", not to book an evening.
-    """
+    """When a topic should be studied, as a range."""
     if days_to_assessment is None or days_to_assessment <= 0:
         horizon = DEFAULT_HORIZON_DAYS
     else:
@@ -140,10 +108,8 @@ def build_roadmap(
             context.days_to_assessment, position, len(order), today
         )
 
-        # Blocked means the work cannot usefully be done yet, for two quite
-        # different reasons: no material exists to teach it, or its foundation
-        # is missing. Both are reported so the roadmap explains itself rather
-        # than silently reordering.
+        # Two reasons: no material to teach it, or a missing foundation. Both are
+        # reported so the roadmap explains itself rather than silently reordering.
         is_blocked = not context.is_teachable or context.is_blocked
         if is_blocked:
             blocked += 1
@@ -208,11 +174,7 @@ def build_roadmaps(
     today: date,
     policy: PlanningPolicy | None = None,
 ) -> list[CourseRoadmap]:
-    """A roadmap per active course.
-
-    Archived and paused courses are excluded: a roadmap implies work to come,
-    and offering one for a course the student has put down is noise.
-    """
+    """A roadmap per active course."""
     roadmaps = [
         build_roadmap(course, snapshot, today, policy)
         for course in snapshot.active_courses
