@@ -6,8 +6,13 @@ use, so that model choice, thresholds and timeouts are auditable in one place.
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The published default. Fine on a laptop, an open door anywhere else, so the
+# service refuses to start with it outside a local environment.
+DEFAULT_INTERNAL_API_KEY = "dev-only-change-me"
+LOCAL_ENVIRONMENTS = frozenset({"local", "test", "ci"})
 
 
 class Settings(BaseSettings):
@@ -21,7 +26,7 @@ class Settings(BaseSettings):
 
     # Shared secret for Laravel -> AI calls. The frontend never calls this
     # service directly, so a service token is sufficient for MVP.
-    internal_api_key: str = Field(default="dev-only-change-me")
+    internal_api_key: str = Field(default=DEFAULT_INTERNAL_API_KEY)
 
     # Port 5433 because 5432 is commonly taken by another local Postgres.
     database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5433/lumina_ai"
@@ -74,6 +79,28 @@ class Settings(BaseSettings):
     max_file_bytes: int = 50 * 1024 * 1024
     max_pages: int = 300
     large_document_warning_pages: int = 150
+
+
+    @model_validator(mode="after")
+    def _refuse_the_default_key_outside_local(self) -> "Settings":
+        """Fail to start rather than serve on a key that is published.
+
+        This value is in .env.example and in the repository, so anything
+        deployed with it is readable by anyone who can read the source. A
+        warning would be the wrong response: warnings are for things that might
+        be a problem, and this is one by definition. Failing at boot means it
+        is found on the first deploy rather than in an incident.
+        """
+        if (
+            self.internal_api_key == DEFAULT_INTERNAL_API_KEY
+            and self.environment.lower() not in LOCAL_ENVIRONMENTS
+        ):
+            raise ValueError(
+                "INTERNAL_API_KEY is still the published default while "
+                f"ENVIRONMENT={self.environment!r}. Generate one with: "
+                "python -c \"import secrets; print(secrets.token_urlsafe(32))\""
+            )
+        return self
 
 
 @lru_cache
