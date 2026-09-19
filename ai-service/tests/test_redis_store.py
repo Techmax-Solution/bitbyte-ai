@@ -38,10 +38,10 @@ def store() -> RedisJobStore:
     client = redis.Redis.from_url(get_settings().redis_url, decode_responses=True)
     store = RedisJobStore(client)
     suffix = uuid4().hex[:8]
-    store.QUEUE_KEY = f"lumina:test:{suffix}:queued"
-    store.RECORD_PREFIX = f"lumina:test:{suffix}:record:"
+    store.QUEUE_KEY = f"bitbyte:test:{suffix}:queued"
+    store.RECORD_PREFIX = f"bitbyte:test:{suffix}:record:"
     yield store
-    for key in client.scan_iter(f"lumina:test:{suffix}:*"):
+    for key in client.scan_iter(f"bitbyte:test:{suffix}:*"):
         client.delete(key)
 
 

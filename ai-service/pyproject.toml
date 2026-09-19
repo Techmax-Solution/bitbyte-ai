@@ -1,7 +1,7 @@
 [project]
-name = "lumina-ai-service"
+name = "bitbyte-ai-service"
 version = "0.1.0"
-description = "AI intelligence layer for the Lumina university learning platform"
+description = "AI intelligence layer for the BitByte university learning platform"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

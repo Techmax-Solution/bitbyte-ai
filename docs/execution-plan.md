@@ -1,4 +1,4 @@
-# Lumina AI — 6-Week Execution Plan
+# BitByte AI — 6-Week Execution Plan
 
 **Owner:** AI engineer
 **Horizon:** 6 weeks, full-time

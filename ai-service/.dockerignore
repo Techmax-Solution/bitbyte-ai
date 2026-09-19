@@ -1,0 +1,27 @@
+# Everything the image does not need. Keeping these out is not only about size:
+# .env would bake real secrets into a layer that anyone who pulls the image can
+# read, and .git would carry the whole history of them.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.git/
+.gitignore
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+tests/
+EXPERIMENTS/
+check_azure.py
+check_embeddings.py
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+*.md
+!README.md

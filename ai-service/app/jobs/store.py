@@ -92,8 +92,8 @@ class RedisJobStore:
     permanent one. Laravel persists anything that must outlive it.
     """
 
-    QUEUE_KEY = "lumina:jobs:queued"
-    RECORD_PREFIX = "lumina:jobs:record:"
+    QUEUE_KEY = "bitbyte:jobs:queued"
+    RECORD_PREFIX = "bitbyte:jobs:record:"
     RECORD_TTL_SECONDS = 60 * 60 * 24 * 7
 
     def __init__(self, client: redis.Redis) -> None:

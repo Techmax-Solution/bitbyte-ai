@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     internal_api_key: str = Field(default=DEFAULT_INTERNAL_API_KEY)
 
     # Port 5433 because 5432 is commonly taken by another local Postgres.
-    database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5433/lumina_ai"
+    database_url: str = "postgresql+psycopg://bitbyte:bitbyte@localhost:5433/bitbyte_ai"
     redis_url: str = "redis://localhost:6379/0"
 
     # Model providers. Defaults target the latest Claude models; the provider

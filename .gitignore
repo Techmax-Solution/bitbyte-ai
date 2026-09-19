@@ -9,3 +9,9 @@ __pycache__/
 tests/fixtures/pdfs/
 ai-service/tests/fixtures/pptx/
 ai-service/tests/fixtures/docx/
+
+# Local deployment secrets, never committed
+.pgpass.local
+ai-service/.pgpass.local
+.apikey.local
+ai-service/.apikey.local
