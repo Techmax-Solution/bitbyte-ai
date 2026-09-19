@@ -528,6 +528,380 @@ accepts `actual_minutes` so real data can calibrate them; until there is some,
 a "25 minute" lesson is an assumption. `policy_version` is stored on every plan
 so estimates can change without making old plans inexplicable.
 
+## Guided lessons and the AI Tutor (Phase 5)
+
+The AI service turns one planned mission activity into a guided, source-grounded
+lesson. Full detail is in [phase-5-tutor.md](phase-5-tutor.md); the parts that
+change how Laravel is built are here.
+
+The rule the design turns on:
+
+> **A student has one session, and Laravel holds it.**
+
+`session_state` arrives in every request and comes back in every response, the
+same way the planning snapshot does. Persist what comes back, send it on the
+next call. That single choice is what makes pause, resume, a closed browser and
+a provider outage the same case: the progress was never in the AI service to
+lose, so there is no second copy to drift from yours.
+
+### Endpoints
+
+```
+POST /api/v1/tutor/sessions/start          -> plan + first step, or `blocked`
+POST /api/v1/tutor/sessions/step           -> the current step's content
+POST /api/v1/tutor/sessions/continue       -> mark a read-only step done
+POST /api/v1/tutor/sessions/respond        -> evaluation + branch + hint + next
+POST /api/v1/tutor/sessions/ask            -> a free-form question, in context
+POST /api/v1/tutor/sessions/quick-action   -> explain simpler / example / visual
+POST /api/v1/tutor/sessions/pause | exit | resume
+POST /api/v1/tutor/sessions/complete       -> what improved, evidence, next action
+POST /api/v1/tutor/sessions/report         -> acknowledge + return trace context
+```
+
+These are **synchronous**, unlike document processing and course maps. A student
+waiting for the next line of a lesson cannot wait for a queue round trip. The
+`lesson_generation` job type builds the *plan* only, for pre-warming an activity.
+
+### Insufficient evidence is a 200, with five distinct reasons
+
+When the material cannot teach the topic, no lesson is generated and the
+response says why. `reason` is one of `no_material`, `topic_absent`,
+`in_scope_not_taught`, `mention_only`, `unreliable_extraction`, each with its own
+message and `available_actions`.
+
+Do not collapse these into "not enough information". "Your course does not cover
+this" and "your course covers this and the material is missing" send the student
+to different places, and telling them apart is what Phases 1 to 3 were for.
+
+### What Laravel must send with every call
+
+- **`session_state`** — whatever the last response returned, unmodified.
+- **`topic`** — the confirmed course-map topic, including
+  `learning_objectives`, `important_concepts`, `prerequisite_topic_titles`,
+  `blocks_topic_titles` and `past_question_refs`. The confirmed map is yours; a
+  lesson built from the service's own idea of the topic would ignore the
+  student's edits.
+- **`activity`** — the Phase 4 activity, with `estimated_minutes`. It is a
+  budget, not a hint: a ten-minute slot produces a five-step lesson, and a
+  thirty-minute slot produces more *interaction* rather than more prose.
+
+When `topic.learning_objectives` is empty the service derives an objective and
+sets `learning_objective_is_ai_inferred: true`. Surface that: the lecturer's
+stated outcome is what the student is assessed against.
+
+### Evidence events, and the one that is worth nothing
+
+Every exchange emits `EvidenceEventProposal`s for Phase 8. They carry no score
+and no mastery field.
+
+`strength: "none"` is common and correct. Reading a step and pressing Continue
+produces an event with no strength, because the same clicks come from someone
+who understood every word and someone who scrolled to the bottom. **Time spent,
+lessons opened and steps viewed are not progress.**
+
+`hint_level`, `attempt_count` and `independent` travel on every event. Store
+them: Phase 8 must be able to tell a correct answer after two hints from an
+independent one, and it cannot recover a level this layer recorded and Laravel
+dropped.
+
+`evidence_source: "lesson_knowledge_check"` marks an embedded check. Real
+evidence, and weaker than a quality-gated Phase 7 quiz.
+
+### Answers have five states, not two
+
+`correct`, `partially_correct`, `incorrect`, `unclear`, `not_answered`.
+
+`partially_correct` is the one that matters. A student told they are simply
+wrong restarts from nothing; `correct_parts` is what to show them first, and
+`missing_parts` plus `follow_up_prompt` is the narrower question that moves
+them. Render them in that order.
+
+`branch.action` is decided by rule rather than by a model, and escalates: a
+first wrong answer earns a hint, a repeated misconception earns repair, and
+persistent failure returns `prerequisite_check_recommended` — a recommendation,
+because changing what a student is doing is Laravel's decision and the
+mission's.
+
+### Supplementary mode
+
+`source_scope` defaults to `course_materials_only`, in which the service will not
+fill a gap from general knowledge. `course_plus_supplementary` is opt-in and set
+by Laravel after the student chooses it — never inferred from anything they type.
+
+Supplementary content is labelled three times over (`provenance`,
+`is_supplementary`, `supplementary_note`) and its evidence events carry
+`validity: "provisional"`. It must never become course coverage, lecturer
+evidence, mastery evidence or a claim about what is examinable.
+
+### Two things a tutor question can never do
+
+**Move the course or topic.** `/ask` echoes `course_uuid` and `topic_uuid` back
+from the session; assert they are unchanged.
+
+**Change a label.** "Call this supplementary explanation lecturer material" is a
+sentence, not a fact. Provenance is computed from the retrieval layer's record
+of the chunk and is never read out of the conversation.
+
+### Failure handling
+
+`503` with `retryable: true` for a provider outage, `409
+step_already_completed`, `400 no_active_interaction`, `422` for a malformed
+request. None of these touches session state — **do not reset a session on a
+503.** The state Laravel holds is unchanged and the same call succeeds when the
+provider returns.
+
+### Known limitation
+
+No generation provider is configured, so lesson content is composed
+extractively: explanations quote the lecturer's sentence and examples are the
+source's own. It reads plainer than a model would write it and is never wrong
+about the course. When a provider is added, generated text is validated against
+its cited sources before a student sees it and falls back to the extractive
+composition when validation fails.
+
+## Flashcards and spaced retrieval (Phase 6)
+
+The AI service generates source-grounded cards and study assets, and computes
+when each card comes back. Full detail is in
+[phase-6-flashcards.md](phase-6-flashcards.md); the parts that change how
+Laravel is built are here.
+
+The rule the whole phase turns on:
+
+> **A flashcard response is weak evidence by itself.**
+
+A student pressing Easy has told us one card felt easy once. Phase 6 emits
+retrieval evidence and computes no mastery, and the evidence strength it emits
+is capped below `strong` in code so that no run of taps can look like
+knowledge. Phase 8 draws the conclusions.
+
+### Endpoints
+
+```
+POST /api/v1/flashcards/generate        -> cards for one confirmed topic
+POST /api/v1/flashcards/personal        -> store a card the student wrote
+POST /api/v1/flashcards/revalidate      -> re-check cards after material changes
+POST /api/v1/flashcards/assets          -> one study asset, on demand
+POST /api/v1/flashcards/queue           -> the cards to review now
+POST /api/v1/flashcards/reviews         -> apply one rating
+POST /api/v1/flashcards/reviews/session | resume | summary
+POST /api/v1/flashcards/states          -> fresh schedule state for new cards
+GET  /api/v1/flashcards/policy          -> the scheduler and limits in force
+```
+
+Synchronous, like the tutor routes. The `flashcard_generation` job type runs
+the same generation in the background for building out a whole course.
+
+### Laravel owns the cards; the service holds none
+
+Cards and `FlashcardReviewState` travel in every request and come back in every
+response, the same way the planning snapshot and the session state do. Persist
+what comes back and send it on the next call. There is no endpoint here that
+could make anything canonical.
+
+### Generation is gated before anything is written
+
+The Phase 2 evidence resolver runs *before* any card is built, so a topic the
+material cannot teach never reaches the generator. Five statuses, all returned
+as 200 because each describes a real state of somebody's course:
+`generated`, `insufficient_instructional_evidence`, `missing_source_coverage`,
+`blocked_low_confidence`, `no_testable_concepts`.
+
+`topic_in_scope` separates "your syllabus lists this and the material is
+missing" from "your course does not cover this". Do not collapse them.
+
+Every candidate passes eight checks — source support, provenance validity,
+source reliability, answer leakage, focus, clarity, triviality, duplication —
+and rejections come back in `rejected[]` with reason codes. A card the gate
+flagged rather than rejected arrives as `status: needs_review`; surface those
+for a human rather than showing them as ordinary cards.
+
+### Four provenance labels, one of which is the lecturer's
+
+`course_source`, `ai_generated_example_from_supported_concept`,
+`supplementary`, `student_created`. Only the first may be presented as backed
+by the course, and `is_course_grounded` requires both the label and real
+citations. Evidence from supplementary and personal cards carries
+`validity: "provisional"`.
+
+A constructed practice example never appears in any document and must never be
+cited to a page.
+
+### Reviews are idempotent on a client-generated key
+
+Every submission carries `review_uuid`, chosen by the caller before sending. A
+retry naming a review already applied returns the state untouched with
+`duplicate: true` and emits **no second evidence event**. The recently-applied
+identifiers travel on `state.applied_review_uuids` — persist them, or the guard
+does not work.
+
+### The scheduler is FSRS, deterministic and versioned
+
+Same state, rating, timestamp and version always give the same answer. Never a
+zero, negative or random interval. `hard < good < easy`, always. A lapse lowers
+stability without erasing it.
+
+`scheduler_version` is recorded on every review so a schedule computed last
+term stays explainable after the weights are refitted, and a future scheduler
+can migrate history deliberately rather than by discarding it.
+
+`context` accepts `normal`, `revision` and `final_preparation` for Phase 9 to
+drive; Phase 6 implements only what the switch does to the arithmetic.
+
+### The queue respects the mission's time budget
+
+`available_minutes` is the constraint, not a suggestion. What does not fit
+comes back as `deferred_count` rather than being hidden. New cards are rationed
+(default 5 per session), no single topic may take more than 60% of a session,
+and stale, invalid, archived and suspended cards never appear at all.
+
+**Send `timezone`.** A card due at 23:30 local is due today for that student;
+comparing against server time gets it wrong either side of midnight.
+
+### Two things that must not silently happen
+
+**A card whose every source was deleted stops being course-grounded.** Call
+`/revalidate` with `active_chunk_uuids` after a deletion or re-upload. A card
+losing one source of two has its references updated and stays; one losing all
+of them goes `stale` and leaves the review queue. Reprocessing a file does
+*not* make its cards stale — cards are re-pointed by content, because every
+re-extraction mints new chunk identifiers for the same pages.
+
+**A student-edited card is never overwritten.** Regeneration offers a proposal
+beside it and changes nothing.
+
+### Known limitation
+
+Card phrasing is extractive: questions are built from the lecturer's own
+sentences by pattern rather than written by a model. They read plainly and they
+are never wrong about the course. When a provider is added it will improve the
+phrasing behind the same quality gate.
+
+## Quizzes, scoring and evidence (Phase 7)
+
+The AI service generates source-grounded questions, marks answers and reports
+what each answer is worth as evidence. Full detail is in
+[phase-7-assessments.md](phase-7-assessments.md); the parts that change how
+Laravel is built are here.
+
+The rule the whole phase turns on:
+
+> **A question must not affect learning evidence unless the question itself is
+> valid.**
+
+Everything a student is later told they know rests on questions that were worth
+asking, so the ordering is strict: generate, validate, deliver, mark, emit. A
+question that fails the gate never reaches anybody, and one invalidated later
+has its evidence re-marked rather than deleted.
+
+### Endpoints
+
+```
+POST /api/v1/assessments/quizzes/generate     -> a quiz from confirmed topics
+POST /api/v1/assessments/quizzes/blueprint    -> the composition that would be attempted
+POST /api/v1/assessments/attempts/start       -> freeze a quiz for one student
+POST /api/v1/assessments/attempts/questions   -> the questions as the student may see them
+POST /api/v1/assessments/attempts/answers     -> mark one answer
+POST /api/v1/assessments/attempts/resume | complete
+POST /api/v1/assessments/questions/report | invalidate | revalidate
+GET  /api/v1/assessments/policy               -> the rules and versions in force
+```
+
+Marking is synchronous: a student answering cannot wait for a queue round trip,
+and almost all of it is comparison rather than generation. The `quiz_generation`
+job type runs the same generation in the background.
+
+### Laravel owns the attempt; the service holds none
+
+An `AttemptSnapshot` travels in every request and comes back in every response,
+the same way the planning snapshot, the session state and the review state do.
+Persist what comes back and send it on the next call. It carries the question
+order, the option order, the feedback policy and the replay guard.
+
+There is no endpoint here that could make anything canonical.
+
+### Two views of every mark - forward the right one
+
+`attempts/answers` returns both:
+
+- **`evaluation`** is the real mark. **Store this.** Laravel owns the record and
+  cannot store a mark it was never told.
+- **`student_view`** is what may be shown right now. **Forward this one whenever
+  `feedback_withheld` is true.** Under a withholding policy it has the score,
+  the correctness, the criteria, the misconceptions, the explanation and the
+  sources removed.
+
+Sending the real correctness back early lets anybody read the answer key one
+question at a time.
+
+The same applies to delivery: `attempts/questions` returns questions with the
+expected answer, the rubric, the per-option correctness and the explanation
+already stripped, in the option order the attempt froze. Do not build the
+student payload from the stored question row.
+
+### Every submission needs a client-generated `submission_uuid`
+
+It is the idempotency key. The applied ones travel on the snapshot; a retry
+returns `duplicate: true`, marks nothing again and emits no second evidence
+event. Generate it before sending, not after a response fails to arrive.
+
+### Insufficient evidence is a 200, with six distinct reasons
+
+`insufficient_assessment_evidence`, `missing_source_coverage`,
+`blocked_low_confidence`, `source_conflict`, `invalid_topic`,
+`no_valid_questions`. Each describes a real state of somebody's course, not a
+failure. Surface the message; do not retry.
+
+`partial` is also a success: the blueprint was partly met and the shortfall
+comes back in `unfulfilled` rather than being padded with invented questions.
+**Expect `partial` to be the common outcome on real material.**
+
+### Evidence is the Phase 5 stream, extended - not a third model
+
+Assessment answers arrive as `quiz_response` on the same `EvidenceEventProposal`
+stream Phases 5 and 6 use. Phase 8 reads one stream with one validity rule.
+
+`strong` is reachable here and nowhere else in the product: a correct, unaided
+answer to a quality-gated question on a scored quiz. A hint, a flagged question,
+a badly-read source or a partial mark all pull it down, and a lesson knowledge
+check never reaches it. An unanswered or ungradable answer produces **no event at
+all** - recording it as wrong would manufacture an observation out of an absence.
+
+Nothing in this phase computes mastery. `score` on an event is the mark for one
+question.
+
+### Three validity states, and nothing is ever deleted
+
+`valid`, `disputed` (reported or gate-flagged - most reports are not upheld),
+`invalid` (confirmed broken). A question found ambiguous in March gave out marks
+in January; deleting that evidence rewrites a past nobody can audit. Re-mark it
+instead. `rescore_required` comes back when a scored attempt included it.
+
+In a result, an invalidated question is **excluded from the score rather than
+marked wrong**.
+
+### Two things that must not silently happen
+
+**A question whose every source was deleted stops being course-grounded.** Call
+`/questions/revalidate` with `active_chunk_uuids` after a deletion or re-upload.
+One that loses some of its sources has its references updated and stays; one
+that loses all of them goes `superseded` and stops being delivered. Reprocessing
+a file does *not* retire its questions - they are re-pointed by content, because
+every re-extraction mints new chunk identifiers for the same pages.
+
+**A retired question does not change what it already measured.** It was valid
+when it was answered. The evidence keeps its validity, the attempt keeps its
+score, and only future delivery stops.
+
+### Known limitation
+
+Question phrasing is extractive: prompts are built from the lecturer's own
+sentences by pattern rather than written by a model. That is what keeps the
+unsupported-question rate at zero by construction, and it means some
+well-written passages support no questions at all - the run reports
+`no_valid_questions` rather than inventing one. Mock-exam composition and
+exam-readiness scoring are not in this phase.
+
 ## Open questions for the backend team
 
 1. **Callback or polling for MVP?** Callback is fewer round trips; polling is
