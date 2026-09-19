@@ -23,8 +23,9 @@ See [docs/integration-contract.md](docs/integration-contract.md) for the
 boundary definition, [docs/phase-5-tutor.md](docs/phase-5-tutor.md),
 [docs/phase-6-flashcards.md](docs/phase-6-flashcards.md) and
 [docs/phase-7-assessments.md](docs/phase-7-assessments.md) and
-[docs/phase-8-mastery.md](docs/phase-8-mastery.md) for the tutor, flashcard,
-assessment and mastery contracts in detail,
+[docs/phase-8-mastery.md](docs/phase-8-mastery.md) and
+[docs/phase-9-revision.md](docs/phase-9-revision.md) for the tutor, flashcard,
+assessment, mastery and exam-preparation contracts in detail,
 [docs/execution-plan.md](docs/execution-plan.md) for
 the 6-week plan, and [docs/week-0-explained.md](docs/week-0-explained.md) for a
 plain-language account of what exists so far.
@@ -75,7 +76,7 @@ ai-service/app/
   flashcards/           card generation and scheduling       (Phase 6)
   assessments/          question generation and quality gates(Phase 7)
   mastery/              evidence weighting, mastery estimate (Phase 8)
-  revision/             mock exams, readiness                (Phase 9)
+  revision/             revision mode, mocks, readiness      (Phase 9)
   providers/            model/embedding abstraction
   evaluation/           offline quality harness
 ```
@@ -131,6 +132,10 @@ mastery evidence updates -> next activity changes.
 - A topic nobody has been assessed on shows "Not enough evidence", never 0%.
   A student answering badly is Emerging; the two are different findings and
   collapsing them hides the clearest signal that somebody needs help.
+- Readiness is an estimate over the evidence gathered, never a predicted grade.
+  A mock covering half a course at 80% says nothing about the other half, so
+  readiness integrates coverage, mastery, recency, independence and cumulative
+  practice — and returns no number at all where the evidence cannot support one.
 - A wrong answer that reads like the right one is marked wrong. Marking is
   deterministic or rubric-based, never embedding similarity, because similarity
   rewards the exact misconception the course is trying to correct.

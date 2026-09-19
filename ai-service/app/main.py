@@ -11,6 +11,7 @@ from app.api.v1 import (
     mastery,
     planning,
     retrieval,
+    revision,
     tutor,
 )
 from app.core.config import get_settings
@@ -32,6 +33,7 @@ app.include_router(tutor.router, prefix=settings.api_v1_prefix)
 app.include_router(flashcards.router, prefix=settings.api_v1_prefix)
 app.include_router(assessments.router, prefix=settings.api_v1_prefix)
 app.include_router(mastery.router, prefix=settings.api_v1_prefix)
+app.include_router(revision.router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health", tags=["ops"])

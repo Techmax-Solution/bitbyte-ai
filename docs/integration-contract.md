@@ -1004,6 +1004,87 @@ both are Phase 9. Topic merges and splits need deliberate evidence migration: a
 rename is free because mastery is keyed by topic uuid, but a split must not copy
 a parent's mastery into both children.
 
+## Revision, mocks and readiness (Phase 9)
+
+The final phase turns everything earlier phases gathered into exam preparation.
+Full detail is in [phase-9-revision.md](phase-9-revision.md); the parts that
+change how Laravel is built are here.
+
+The rule the whole phase turns on:
+
+> **Readiness is an evidence-based estimate. It is not a predicted grade.**
+
+Nothing may be displayed as a forecast of a real result. Show the state, the
+confidence and what is missing - never "you will score 78%".
+
+### Endpoints
+
+```
+POST /api/v1/revision/policy            what preparation this course needs
+POST /api/v1/revision/plan              the same, plus whether it fits the time
+POST /api/v1/revision/readiness         how prepared the evidence says the student is
+POST /api/v1/revision/mocks/blueprint | start | questions | answers | resume | submit
+GET  /api/v1/revision/policy/config     the rules and versions in force
+```
+
+### Phase 9 never schedules
+
+`/policy` and `/plan` return signals and an estimate of what they would cost.
+**Phase 4 still composes the mission.** A student with two exams three days apart
+has one evening, and only the planner can divide it. There is deliberately no
+endpoint that returns a mission, and `capacity_shortfall` is a fact to surface
+rather than an instruction to trim.
+
+### Send the previous readiness snapshot back
+
+`previous_snapshot` is what makes hysteresis work. Without it every calculation
+looks like a first estimate and the state will flicker at thresholds.
+
+### "Not enough evidence" means no number
+
+Below the evidence floor, `display_score` is `null` and the state is
+`not_enough_evidence`. Do not render it as a zero or as a percentage. Where a
+number *is* returned it is already clamped into the band belonging to the state -
+show it as given rather than recomputing one from `internal_score`.
+
+### A reduced-scope mock must be accepted explicitly
+
+`accept_reduced_scope` defaults to false. Where only part of the course has
+usable material, the blueprint comes back empty with
+`reduced_scope_available: true`, and the student decides. If they accept, the
+result carries `scope_coverage` and the UI must say so: "this mock covers 60% of
+the confirmed topics".
+
+Below 35% coverage no mock is produced at all.
+
+### Mock modes change what the evidence is worth
+
+`timed`, `untimed`, `guided`. A hint claimed in a mode that forbids it is
+discarded, so the mode must be set from product configuration and never from
+client input. **No mode reveals correctness before submission.**
+
+### The timer is server-authoritative wall clock
+
+It runs from `started_at` and does not stop for a dropped connection. An
+interrupted mock resumes with the time actually elapsed, its answers intact and
+its question order unchanged.
+
+**Laravel owns submission.** The service reports `expired: true`; it never
+auto-submits, because the canonical attempt is yours.
+
+### What to persist
+
+- Readiness snapshots, sent back as `previous_snapshot` next time
+- Mock blueprints and `MockAttemptSnapshot`, returned on every mock call
+- Mock results, which feed the next readiness calculation
+
+### Known limitation
+
+Mock question generation runs through Phase 7 and inherits its limits: a
+blueprint asking for 40 questions may yield 18, and the shortfall is reported
+rather than padded with invented items. Cross-course allocation remains Phase
+4's.
+
 ## Open questions for the backend team
 
 1. **Callback or polling for MVP?** Callback is fewer round trips; polling is

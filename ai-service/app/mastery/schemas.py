@@ -90,6 +90,17 @@ class SignalType(str, Enum):
     SIMPLER_EXPLANATION = "simpler_explanation"
     TOPIC_RETENTION_RISK = "topic_retention_risk"
 
+    # Phase 9. Added here rather than given a second enum: Phase 4 consumes one
+    # signal vocabulary, and a parallel one would mean two things to teach it.
+    PROTECT_TOPIC = "protect_topic"
+    LIGHT_REVIEW = "light_review"
+    MIXED_PRACTICE = "mixed_practice"
+    REVISION_NOTE = "revision_note"
+    TIMED_PRACTICE = "timed_practice"
+    MOCK_EXAM = "mock_exam"
+    POST_MOCK_REPAIR = "post_mock_repair"
+    COVERAGE_RECOVERY = "coverage_recovery"
+
 
 class ReasonCode(str, Enum):
     """Why a mastery estimate is what it is."""
