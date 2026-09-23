@@ -107,6 +107,7 @@ def process_job(job: JobStatus, store: JobStore) -> JobStatus:
             ),
         )
         store.save(finished)
+        _emit_laravel_callback(finished)
         return finished
 
     try:
@@ -124,7 +125,20 @@ def process_job(job: JobStatus, store: JobStore) -> JobStatus:
     finished = _touch(job, state=state, result=result.data, error=None)
     store.save(finished)
     log.info("job.finished", state=state.value)
+    _emit_laravel_callback(finished)
     return finished
+
+
+def _emit_laravel_callback(job: JobStatus) -> None:
+    try:
+        from app.api.laravel.callbacks import emit_for_laravel_job
+
+        emit_for_laravel_job(job)
+    except Exception:  # noqa: BLE001 - never crash the worker on callback issues
+        logger.exception(
+            "laravel.callback_emit_failed",
+            job_uuid=str(job.job_uuid),
+        )
 
 
 def _handle_failure(
@@ -150,6 +164,7 @@ def _handle_failure(
     finished = _touch(job, state=JobState.FAILED, error=error)
     store.save(finished)
     log.error("job.failed", code=failure.code)
+    _emit_laravel_callback(finished)
     return finished
 
 
@@ -168,7 +183,13 @@ def run_worker(
     logger.info("worker.started", max_jobs=max_jobs)
 
     while max_jobs is None or processed < max_jobs:
-        job = store.claim(timeout_seconds=poll_timeout_seconds)
+        try:
+            job = store.claim(timeout_seconds=poll_timeout_seconds)
+        except Exception:  # noqa: BLE001 - keep the worker alive
+            logger.exception("worker.claim_failed")
+            if idle_sleep_seconds:
+                time.sleep(idle_sleep_seconds)
+            continue
         if job is None:
             if max_jobs is not None:
                 break

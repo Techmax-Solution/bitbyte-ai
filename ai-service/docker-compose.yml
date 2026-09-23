@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: lumina
       POSTGRES_PASSWORD: lumina
       POSTGRES_DB: lumina_ai
-    ports: ["5433:5432"]  # 5432 is often taken by another local Postgres
+    ports: ["5433:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lumina -d lumina_ai"]
@@ -14,11 +14,56 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["6380:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 10
+
+  api:
+    build: .
+    ports:
+      - "8090:8000"
+    env_file: .env
+    environment:
+      ENVIRONMENT: local
+      DEBUG: "true"
+      DATABASE_URL: postgresql+psycopg://lumina:lumina@postgres:5432/lumina_ai
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    extra_hosts:
+      # So the container can reach Laravel on the Windows host (signed URLs + callbacks)
+      - "host.docker.internal:host-gateway"
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.jobs"]
+    env_file: .env
+    environment:
+      ENVIRONMENT: local
+      DEBUG: "true"
+      DATABASE_URL: postgresql+psycopg://lumina:lumina@postgres:5432/lumina_ai
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
 
 volumes:
   pgdata:

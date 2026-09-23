@@ -278,15 +278,20 @@ def classify_scope(candidate: TopicCandidate, context: ScopeContext) -> ScopeDec
                 near_outline_title=near,
             )
         else:
-            decision = ScopeDecision(
-                status=ScopeStatus.PROBABLE_SCOPE,
-                reason=(
-                    "taught_but_not_declared"
-                    if context.has_outline
-                    else "taught_in_course_material"
-                ),
-                confidence=PROBABLE_CONFIDENCE,
-            )
+            if context.has_outline:
+                # Syllabus is curriculum authority: undeclared lecture headings
+                # are teaching evidence for coverage, not new CourseTopics.
+                decision = ScopeDecision(
+                    status=ScopeStatus.NOT_IN_SCOPE,
+                    reason="undeclared_when_outline_authoritative",
+                    confidence=0.0,
+                )
+            else:
+                decision = ScopeDecision(
+                    status=ScopeStatus.PROBABLE_SCOPE,
+                    reason="taught_in_course_material",
+                    confidence=PROBABLE_CONFIDENCE,
+                )
         return _temper(candidate, decision)
 
     if examined:

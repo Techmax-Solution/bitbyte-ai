@@ -125,31 +125,38 @@ def handle_document_processing(job: JobStatus) -> HandlerResult:
 
 
 def _load_material(job: JobStatus) -> bytes:
-    """Fetch the file's bytes.
-
-    How files arrive from Laravel is still an open question in the integration
-    contract (presigned URL versus a bytes endpoint). Until that is settled,
-    only a local path is supported, which is enough for fixtures and for the
-    backend container mounting a shared volume.
-    """
+    """Fetch the file's bytes from a local path or Laravel signed URL."""
     path = job.payload.get("file_path")
-    if not path:
-        raise JobFailure(
-            code="invalid_payload",
-            detail="payload.file_path is required until file transfer is agreed",
-            retryable=False,
-        )
+    if path:
+        from pathlib import Path
 
-    from pathlib import Path
+        file = Path(str(path))
+        if not file.is_file():
+            raise JobFailure(
+                code="material_not_found",
+                detail="File path does not exist",
+                retryable=True,
+            )
+        return file.read_bytes()
 
-    file = Path(str(path))
-    if not file.is_file():
-        raise JobFailure(
-            code="material_not_found",
-            detail="File path does not exist",
-            retryable=True,
-        )
-    return file.read_bytes()
+    document_url = job.payload.get("document_url")
+    if document_url:
+        try:
+            from app.api.laravel.downloads import fetch_bytes
+
+            return fetch_bytes(str(document_url))
+        except Exception as exc:  # noqa: BLE001
+            raise JobFailure(
+                code="material_download_failed",
+                detail=type(exc).__name__,
+                retryable=True,
+            ) from exc
+
+    raise JobFailure(
+        code="invalid_payload",
+        detail="payload.file_path or payload.document_url is required",
+        retryable=False,
+    )
 
 
 @register_handler(JobType.RETRIEVAL_INDEXING)
@@ -233,7 +240,18 @@ def handle_course_map_generation(job: JobStatus) -> HandlerResult:
     Reads nothing from disk. Phase 2 already persisted the chunks, so this
     depends only on the database, which is what lets a map be regenerated after
     the uploaded files are long gone.
+
+    Laravel transport jobs carry `sources_access_url` and pull chunks from the
+    platform instead of the Engine DB.
     """
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    meta = payload.get("laravel") if isinstance(payload.get("laravel"), dict) else {}
+    if payload.get("sources_access_url") or meta.get("sources_access_url"):
+        from app.api.laravel.course_map import generate_laravel_course_map
+
+        data = generate_laravel_course_map(job)
+        return HandlerResult(data=data, partial=False)
+
     from app.core.database import session_scope
     from app.course_intelligence.proposal import generate_proposal, snapshot_hash
     from app.course_intelligence.schemas import ConfirmedMap
@@ -305,7 +323,21 @@ def handle_study_plan_generation(job: JobStatus) -> HandlerResult:
     Idempotency comes from the snapshot hash rather than from a job identity:
     the same inputs under the same planner and policy produce the same plan, so
     a job delivered twice cannot create two competing active plans.
+
+    Laravel transport jobs carry `source_snapshot` + laravel metadata and return
+    a Laravel-shaped roadmap/items payload instead of the native plan summary.
     """
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    meta = payload.get("laravel") if isinstance(payload.get("laravel"), dict) else {}
+    operation = str(meta.get("requested_operation") or payload.get("requested_operation") or "")
+    if operation in {"study_roadmap_generation", "study_roadmap_replanning"} or (
+        isinstance(payload.get("source_snapshot"), dict) and meta
+    ):
+        from app.api.laravel.study_roadmap import generate_laravel_study_roadmap
+
+        data = generate_laravel_study_roadmap(job)
+        return HandlerResult(data=data, partial=False)
+
     from app.planning.plan import build_plan
     from app.planning.schemas import PlanningSnapshot
 
@@ -381,7 +413,23 @@ def handle_lesson_generation(job: JobStatus) -> HandlerResult:
     A topic the materials cannot support fails with a non-retryable code rather
     than returning an empty lesson, so the mission can be re-planned into a
     coverage recovery action instead of a lesson with nothing behind it.
+
+    Laravel transport jobs carry topic + source_snapshot chunks and return a
+    structured lesson body (blocks) for LearningContent ingest.
     """
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    meta = payload.get("laravel") if isinstance(payload.get("laravel"), dict) else {}
+    operation = str(meta.get("requested_operation") or payload.get("requested_operation") or "")
+    if operation == "lesson_content_generation" or (
+        isinstance(payload.get("topic"), dict)
+        and isinstance(payload.get("source_snapshot"), dict)
+        and meta
+    ):
+        from app.api.laravel.lesson_content import generate_laravel_lesson_content
+
+        data = generate_laravel_lesson_content(job)
+        return HandlerResult(data=data, partial=False)
+
     from app.core.database import session_scope
     from app.tutor.evidence import blocked_outcome, gather_topic_evidence
     from app.tutor.planner import plan_lesson, plan_warnings

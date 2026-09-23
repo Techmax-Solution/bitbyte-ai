@@ -328,3 +328,75 @@ def test_a_typo_is_one_edit_away() -> None:
 
 def test_an_acronym_is_derived_from_its_expansion() -> None:
     assert acronym_of("Atomicity Consistency Isolation Durability") == "acid"
+
+
+# --- metadata / outline authority (Data Structures scenario) ----------------------
+
+
+def test_course_and_lecture_banners_are_not_topics() -> None:
+    found = titles(
+        [
+            unit(
+                "COURSE: DATA STRUCTURES\nLECTURE I",
+                heading="COURSE: DATA STRUCTURES LECTURE I",
+            )
+        ]
+    )
+    assert "course data structures lecture i" not in found
+    assert not any("lecture" in key and "course" in key for key in found)
+
+
+def test_data_structures_outline_beats_slide_headers() -> None:
+    """Curriculum comes from the outline; slide chrome must not become topics."""
+    outline_text = (
+        "Introduction to Data Structures\n"
+        "- Overview of data structures\n"
+        "- Importance of data structures in computer science\n"
+        "- Relationship between data structures and algorithms\n"
+        "- Difference between data structures and algorithms"
+    )
+    units = [
+        unit(
+            outline_text,
+            heading="Course Content",
+            material_type=MaterialType.COURSE_OUTLINE,
+        ),
+        unit(
+            "COURSE: DATA STRUCTURES",
+            heading="COURSE: DATA STRUCTURES LECTURE I",
+            sequence=1,
+        ),
+        unit(
+            "A data structure is a way of organising data. "
+            "Linear structures include arrays and linked lists.",
+            heading="Overview of data structures",
+            sequence=2,
+        ),
+    ]
+    candidates, rejections = harvest_candidates(units, parse_outline(units))
+    keys = {c.key for c in candidates}
+
+    assert "introduction to data structures" in keys
+    assert "overview of data structures" in keys
+    assert "importance of data structures in computer science" in keys
+    assert not any("course data structures" in k for k in keys)
+    assert "metadata_heading" in rejections or "undeclared_material_heading" in set(
+        rejections
+    )
+
+
+def test_undeclared_lecture_heading_dropped_when_outline_exists() -> None:
+    units = [
+        unit(
+            "- Multiplication\n- Division",
+            heading="Topics",
+            material_type=MaterialType.COURSE_OUTLINE,
+        ),
+        unit("A neat aside.", heading="Bitwise Tricks", sequence=1),
+    ]
+    candidates, rejections = harvest_candidates(units, parse_outline(units))
+    keys = {c.key for c in candidates}
+
+    assert "multiplication" in keys
+    assert "bitwise tricks" not in keys
+    assert "undeclared_material_heading" in rejections

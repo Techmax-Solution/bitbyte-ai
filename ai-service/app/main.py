@@ -12,6 +12,7 @@ from app.api.v1 import (
     retrieval,
     tutor,
 )
+from app.api.laravel import router as laravel_router
 from app.core.config import get_settings
 from app.core.database import session_scope
 
@@ -30,6 +31,8 @@ app.include_router(planning.router, prefix=settings.api_v1_prefix)
 app.include_router(tutor.router, prefix=settings.api_v1_prefix)
 app.include_router(flashcards.router, prefix=settings.api_v1_prefix)
 app.include_router(assessments.router, prefix=settings.api_v1_prefix)
+# Laravel RemoteAiProcessor contract (Bearer + /v1/processing-requests).
+app.include_router(laravel_router)
 
 
 @app.get("/health", tags=["ops"])

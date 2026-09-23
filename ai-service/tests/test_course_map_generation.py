@@ -482,3 +482,39 @@ def test_a_proposal_records_the_snapshot_it_was_built_from() -> None:
     assert proposal.source_snapshot_hash == "abc123"
     assert proposal.embedding_model == "hashing-1536"
     assert proposal.generated_at is not None
+
+
+def test_data_structures_map_keeps_outline_not_slide_banner() -> None:
+    outline_body = (
+        "Introduction to Data Structures\n"
+        "- Overview of data structures\n"
+        "- Importance of data structures in computer science\n"
+        "- Relationship between data structures and algorithms\n"
+        "- Difference between data structures and algorithms"
+    )
+    proposal = build(
+        [
+            outline(outline_body),
+            unit(
+                "COURSE: DATA STRUCTURES LECTURE I",
+                heading="COURSE: DATA STRUCTURES LECTURE I",
+                material=LECTURE,
+                sequence=1,
+            ),
+            unit(
+                "A data structure organises data so algorithms can use it efficiently. "
+                "Examples include arrays, stacks, queues, trees and graphs.",
+                heading="Overview of data structures",
+                material=LECTURE,
+                sequence=2,
+                locator=2,
+            ),
+        ],
+        coverage=covered(),
+    )
+
+    titles_found = titles(proposal)
+    assert "Introduction to Data Structures" in titles_found
+    assert "Overview of data structures" in titles_found
+    assert not any("COURSE" in t.upper() and "LECTURE" in t.upper() for t in titles_found)
+    assert not any(t.upper().startswith("COURSE:") for t in titles_found)

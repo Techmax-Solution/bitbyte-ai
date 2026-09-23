@@ -101,7 +101,15 @@ class RedisJobStore:
 
     @classmethod
     def from_url(cls, url: str) -> RedisJobStore:
-        return cls(redis.Redis.from_url(url, decode_responses=True))
+        # socket_timeout must exceed BLPOP timeout or idle waits raise TimeoutError.
+        return cls(
+            redis.Redis.from_url(
+                url,
+                decode_responses=True,
+                socket_timeout=30,
+                socket_connect_timeout=5,
+            )
+        )
 
     def _key(self, job_uuid: UUID) -> str:
         return f"{self.RECORD_PREFIX}{job_uuid}"
@@ -132,7 +140,11 @@ class RedisJobStore:
         self._redis.rpush(self.QUEUE_KEY, str(job.job_uuid))
 
     def claim(self, timeout_seconds: int = 5) -> JobStatus | None:
-        popped = self._redis.blpop([self.QUEUE_KEY], timeout=timeout_seconds)
+        try:
+            popped = self._redis.blpop([self.QUEUE_KEY], timeout=timeout_seconds)
+        except redis.exceptions.TimeoutError:
+            # redis-py may surface idle BLPOP waits as socket TimeoutError.
+            return None
         if popped is None:
             return None
         _, job_uuid_raw = popped

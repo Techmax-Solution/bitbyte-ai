@@ -6,7 +6,7 @@ use, so that model choice, thresholds and timeouts are auditable in one place.
 
 from functools import lru_cache
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The published default. Fine on a laptop, an open door anywhere else, so the
@@ -17,7 +17,10 @@ LOCAL_ENVIRONMENTS = frozenset({"local", "test", "ci"})
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
     )
 
     environment: str = "local"
@@ -75,6 +78,17 @@ class Settings(BaseSettings):
     azure_docint_endpoint: str = ""
     azure_docint_key: str = ""
     ocr_enabled: bool = True
+
+    # Laravel remote-driver contract (AI_PROCESSING_MODE=remote).
+    laravel_service_token: str = Field(
+        default="",
+        validation_alias=AliasChoices("AI_SERVICE_TOKEN", "laravel_service_token"),
+    )
+    callback_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("AI_CALLBACK_SECRET", "callback_secret"),
+    )
+    callback_tolerance_seconds: int = 300
 
     max_file_bytes: int = 50 * 1024 * 1024
     max_pages: int = 300

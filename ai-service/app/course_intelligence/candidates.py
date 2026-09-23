@@ -39,8 +39,9 @@ from app.course_intelligence.outline import (
     evidence_fingerprint,
     is_boilerplate,
     is_plausible_title,
+    looks_like_document_metadata,
 )
-from app.course_intelligence.vocabulary import merge_key
+from app.course_intelligence.vocabulary import match_key, merge_key
 from app.documents.source_units import SourceUnit
 
 logger = structlog.get_logger(__name__)
@@ -210,9 +211,26 @@ def _acceptable(candidate: TopicCandidate) -> tuple[bool, str]:
         return False, "implausible_title"
     if is_boilerplate(title):
         return False, "boilerplate"
+    if looks_like_document_metadata(title):
+        return False, "metadata_heading"
     if looks_like_instruction(title):
         return False, describe(title) or "instruction_shaped_text"
     return True, ""
+
+
+def _declared_by_outline_authority(
+    candidate: TopicCandidate,
+    outline_keys: set[str],
+    outline_match_keys: set[str],
+) -> bool:
+    """Whether a material heading is already represented in the syllabus.
+
+    Exact merge keys and aggressive match keys both count: "Intro to X" near
+    "Introduction to X" is the same curriculum topic under another spelling.
+    """
+    if candidate.key in outline_keys:
+        return True
+    return match_key(candidate.title) in outline_match_keys
 
 
 def _merge(candidates: list[TopicCandidate]) -> list[TopicCandidate]:
@@ -257,6 +275,9 @@ def harvest_candidates(
     heading is explainable rather than silently absent.
     """
     units_by_uuid = {unit.uuid: unit for unit in units}
+    outline_keys = {item.key for item in outline_items}
+    outline_match_keys = {match_key(item.title) for item in outline_items}
+    has_outline = bool(outline_keys)
     raw = [
         *_from_outline(outline_items, units_by_uuid),
         *_from_material_headings(units),
@@ -268,10 +289,25 @@ def harvest_candidates(
     for candidate in raw:
         allowed, reason = _acceptable(candidate)
         if not allowed:
-            if reason not in {"implausible_title", "boilerplate"}:
+            if reason not in {"implausible_title", "boilerplate", "metadata_heading"}:
                 # Structural rejections are routine and noisy; an
                 # instruction-shaped heading is worth surfacing.
                 rejections.append(reason)
+            elif reason == "metadata_heading":
+                rejections.append(reason)
+            continue
+
+        # When a reliable syllabus exists it is the curriculum authority:
+        # undeclared lecture headings must not invent extra CourseTopics.
+        # Spelling variants of declared titles still merge/attach via keys.
+        if (
+            has_outline
+            and candidate.origin is TopicOrigin.MATERIAL_HEADING
+            and not _declared_by_outline_authority(
+                candidate, outline_keys, outline_match_keys
+            )
+        ):
+            rejections.append("undeclared_material_heading")
             continue
 
         cited = [

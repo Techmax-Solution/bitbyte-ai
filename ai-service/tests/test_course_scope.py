@@ -89,19 +89,29 @@ def test_a_syllabus_entry_confirms_scope() -> None:
     assert decision.confidence > 0.9
 
 
-def test_a_lecture_heading_is_probable_not_confirmed() -> None:
-    """Teaching something is weaker than declaring it.
+def test_a_lecture_heading_is_not_a_topic_when_a_syllabus_exists() -> None:
+    """Teaching something undeclared does not invent curriculum when outline exists.
 
-    Lecturers cover background and asides that the course never assesses, so a
-    heading cannot carry the authority of a syllabus.
+    Lecturers cover background and asides that the course never assesses. With a
+    reliable syllabus, those headings stay out of the course map.
     """
     topic = candidate("Bitwise Tricks")
     context = build_context([declared("Multiplication")], [topic])
 
     decision = classify_scope(topic, context)
 
+    assert decision.status is ScopeStatus.NOT_IN_SCOPE
+    assert decision.reason == "undeclared_when_outline_authoritative"
+
+
+def test_a_lecture_heading_is_probable_without_a_syllabus() -> None:
+    topic = candidate("Bitwise Tricks")
+    context = build_context([], [topic])
+
+    decision = classify_scope(topic, context)
+
     assert decision.status is ScopeStatus.PROBABLE_SCOPE
-    assert decision.reason == "taught_but_not_declared"
+    assert decision.reason == "taught_in_course_material"
 
 
 def test_material_the_student_uploaded_themselves_is_only_inferred() -> None:
@@ -325,4 +335,8 @@ def test_classifying_a_course_keys_decisions_the_way_candidates_are_keyed() -> N
 
     assert set(decisions) == {t.key for t in topics}
     assert decisions[merge_key("Addition")].status is ScopeStatus.CONFIRMED_SCOPE
-    assert decisions[merge_key("Carrying")].status is ScopeStatus.PROBABLE_SCOPE
+    assert decisions[merge_key("Carrying")].status is ScopeStatus.NOT_IN_SCOPE
+    assert (
+        decisions[merge_key("Carrying")].reason
+        == "undeclared_when_outline_authoritative"
+    )

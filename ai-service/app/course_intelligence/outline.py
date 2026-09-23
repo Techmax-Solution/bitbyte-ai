@@ -104,7 +104,47 @@ _BOILERPLATE = frozenset(
         "policies",
         "office hours",
         "contact",
+        # Slide / document chrome that is never curriculum
+        "thank you",
+        "thanks",
+        "questions for discussion",
+        "discussion questions",
+        "any questions",
+        "prepared by",
+        "course title",
+        "end of lecture",
+        "end of class",
     }
+)
+
+# Document headers, lecturer chrome, and position labels that must not become
+# CourseTopics. Exact-set boilerplate above covers bare section names; these
+# catch phrased headers like "COURSE: DATA STRUCTURES" or "Prepared by …".
+_METADATA_TITLE = re.compile(
+    r"(?:"
+    r"^course\s*:\s*.+"
+    r"|^course\s+title\b"
+    r"|^prepared\s+by\b"
+    r"|^thank(?:s|\s+you)\b"
+    r"|^questions?\s+for\s+discussion\b"
+    r"|^discussion\s+questions?\b"
+    r"|^any\s+questions\b"
+    r"|^end\s+of\s+(?:lecture|class|session)\b"
+    r"|^(?:lecture|slide|chapter|week|module|unit|part|section)\s+"
+    r"[\dIVXLCDM]+\s*$"
+    r"|^(?:lecture|slide)\s+[\dIVXLCDM]+\s*[:.\-–—)]*\s*$"
+    r"|^\d{1,2}[./\-]\d{1,2}(?:[./\-]\d{2,4})?\s*$"
+    r"|^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}"
+    r"(?:,?\s+\d{2,4})?\s*$"
+    r")",
+    re.IGNORECASE,
+)
+
+# "COURSE: DATA STRUCTURES LECTURE I" — a course banner glued to a lecture label.
+_COURSE_LECTURE_BANNER = re.compile(
+    r"\bcourse\b.{0,40}\blecture\s+[\dIVXLCDM]+\b"
+    r"|\blecture\s+[\dIVXLCDM]+\b.{0,40}\bcourse\b",
+    re.IGNORECASE,
 )
 
 # Longest a line can be and still plausibly name a topic. Beyond this it is
@@ -148,6 +188,58 @@ def is_boilerplate(title: str) -> bool:
         return True
     # A bare "Week 3" with nothing after it is a position, not a topic.
     return not strip_label(title).strip()
+
+
+def looks_like_document_metadata(title: str) -> bool:
+    """Whether a line is slide/document chrome rather than curriculum.
+
+    Course banners, lecture numbers, lecturer credits and dates must never
+    become CourseTopics. Real curriculum phrases such as "Overview of data
+    structures" remain acceptable: they are longer subject titles, not chrome.
+    """
+    text = " ".join(title.strip().split())
+    if not text:
+        return True
+    if _METADATA_TITLE.match(text):
+        return True
+    if _COURSE_LECTURE_BANNER.search(text):
+        return True
+    # After stripping position labels, nothing subject-like remains.
+    stripped = strip_label(text).strip()
+    if not stripped:
+        return True
+    return False
+
+
+def is_low_information_text(text: str) -> bool:
+    """Whether chunk/body text is too thin to support teaching or grounding.
+
+    Used by lesson evidence ranking so header-only chunks stay available for
+    provenance but are not selected as primary teaching evidence.
+    """
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return True
+    if looks_like_document_metadata(cleaned):
+        return True
+    if is_boilerplate(cleaned):
+        return True
+    # Very short lines with no teaching verbs are usually titles or footers.
+    if len(cleaned) < 40 and not any(
+        marker in cleaned.lower()
+        for marker in (
+            " is ",
+            " are ",
+            " means ",
+            " because ",
+            " for example",
+            " such as ",
+            " includes ",
+            " consists ",
+        )
+    ):
+        return True
+    return False
 
 
 def is_plausible_title(title: str) -> bool:
